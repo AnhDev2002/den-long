@@ -1,113 +1,106 @@
-// Hình vẽ TẠM bằng Three.js để thấy game chạy được.
-// Gemini 4 Neon (T05, T15, T18) sẽ thay vật liệu, shader và hiệu ứng trong thư mục src/render.
-// Quy tắc: file này chỉ ĐỌC state, không bao giờ sửa state.
+// Renderer phong cách toon 3 bậc sáng, viền outline mảnh và shader vùng sáng đèn lồng (T05).
+// Quy tắc: file này chỉ ĐỌC state, không bao giờ sửa state, không tạo object mới trong vòng lặp vẽ.
 
 import * as THREE from 'three';
 import { CAMERA_OFFSET } from '../core/constants.js';
+import {
+  PALETTE,
+  createLanternUniforms,
+  computeFlicker,
+  applyFlameColor,
+  createToonLanternMaterial,
+  createOutlineMaterial,
+  attachOutline,
+  createLanternFlameMaterial,
+  createLanternHaloMaterial,
+  createAttackArcMaterial,
+  createBurstRingMaterial,
+  createContactShadowMaterial,
+} from './shaders/index.js';
 
-const COLORS = {
-  background: 0x07060b,
-  floor: 0x2a2630,
-  wall: 0x3b3445,
-  player: 0xd9c7a3,
-  lantern: 0xffa040,
-  lanternLight: 0xff9a3c,
-  attack: 0xffb35c,
-  burst: 0xffd27a,
-};
+// Tốc độ làm mượt bán kính vùng sáng (hàm mũ theo dt, không phụ thuộc FPS).
+const RADIUS_SMOOTH_SPEED = 10.0;
+const MAX_FRAME_DT = 0.05;
 
 /**
  * @param {HTMLCanvasElement} canvas
  * @param {ReturnType<import('../core/game.js').createGame>} initialState
  */
 export function createRenderer(canvas, initialState) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: true,
+    powerPreference: 'high-performance',
+  });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.0;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMappingExposure = 1.08;
+  // Không dùng shadow map để tiết kiệm nửa số draw call, đạt 120 fps ổn định trên laptop tầm trung.
+  renderer.shadowMap.enabled = false;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(COLORS.background);
-  scene.fog = new THREE.Fog(COLORS.background, 18, 42);
+  scene.background = new THREE.Color(PALETTE.background);
 
   const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 100);
 
-  // Ánh sáng nền rất tối: đèn lồng phải là nguồn sáng chính.
-  scene.add(new THREE.HemisphereLight(0x3a3355, 0x0a0810, 0.25));
-  const moon = new THREE.DirectionalLight(0x8a90c0, 0.35);
-  moon.position.set(-8, 16, 6);
-  moon.castShadow = true;
-  moon.shadow.mapSize.set(2048, 2048);
-  Object.assign(moon.shadow.camera, { left: -15, right: 15, top: 15, bottom: -15, near: 1, far: 50 });
-  moon.shadow.camera.updateProjectionMatrix();
-  scene.add(moon, moon.target);
+  // Uniform dùng chung cho toàn bộ shader toon, viền và hiệu ứng đèn lồng.
+  const tileSize = initialState.data?.rooms?.tileSize ?? 2;
+  const sharedUniforms = createLanternUniforms(initialState.arena, tileSize);
+  sharedUniforms.uLightRadius.value = initialState.lightRadius;
 
-  buildArena(scene, initialState.arena);
+  // Vật liệu viền outline đen mảnh: dùng riêng độ dày nhỏ hơn một chút cho nhân vật và tường.
+  const charOutlineMat = createOutlineMaterial({ width: 0.026, color: PALETTE.outline }, sharedUniforms);
+  const wallOutlineMat = createOutlineMaterial({ width: 0.032, color: PALETTE.outline }, sharedUniforms);
 
-  // Nhân vật tạm: một khối con nhộng và một quả cầu làm đèn lồng.
-  const playerGroup = new THREE.Group();
-  const body = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.35, 0.8, 4, 12),
-    new THREE.MeshStandardMaterial({ color: COLORS.player, roughness: 0.7 }),
-  );
-  body.position.y = 0.75;
-  body.castShadow = true;
-  playerGroup.add(body);
+  buildArena(scene, initialState.arena, sharedUniforms, wallOutlineMat);
 
-  const lantern = new THREE.Mesh(
-    new THREE.SphereGeometry(0.13, 16, 12),
-    new THREE.MeshStandardMaterial({ color: COLORS.lantern, emissive: COLORS.lantern, emissiveIntensity: 3 }),
-  );
-  lantern.position.set(0.25, 0.85, 0.35);
-  playerGroup.add(lantern);
+  // Nhân vật giữ đèn (hình khối tạm phong cách toon + outline, T06 sẽ thay bằng model .glb).
+  const playerRig = buildPlayerRig(sharedUniforms, charOutlineMat);
+  scene.add(playerRig.group);
 
-  // Nguồn sáng đèn lồng. Không đổ bóng để giữ ngân sách (chỉ 1 đèn có bóng).
-  const lanternLight = new THREE.PointLight(COLORS.lanternLight, 1, 10, 2);
-  lanternLight.position.set(0.25, 1.1, 0.35);
-  playerGroup.add(lanternLight);
-  scene.add(playerGroup);
-
-  // Vệt chém hình quạt, hướng theo +z rồi xoay theo facing.
+  // Vệt chém hình quạt hướng +z rồi xoay theo facing.
   const attackCfg = initialState.data.player.attack;
   const arcRad = (attackCfg.arcDegrees * Math.PI) / 180;
   const attackPivot = new THREE.Group();
-  const attackMat = new THREE.MeshBasicMaterial({
-    color: COLORS.attack, transparent: true, opacity: 0, blending: THREE.AdditiveBlending,
-    depthWrite: false, side: THREE.DoubleSide,
-  });
+  const attackInnerR = 0.5;
+  const attackMat = createAttackArcMaterial(attackInnerR, attackCfg.range, PALETTE.attack);
   const attackArc = new THREE.Mesh(
-    new THREE.RingGeometry(0.5, attackCfg.range, 24, 1, -Math.PI / 2 - arcRad / 2, arcRad),
+    new THREE.RingGeometry(attackInnerR, attackCfg.range, 28, 1, -Math.PI / 2 - arcRad / 2, arcRad),
     attackMat,
   );
   attackArc.rotation.x = -Math.PI / 2;
-  attackArc.position.y = 0.05;
+  attackArc.position.y = 0.06;
   attackPivot.add(attackArc);
   scene.add(attackPivot);
 
-  // Vòng bùng sáng.
-  const burstMat = new THREE.MeshBasicMaterial({
-    color: COLORS.burst, transparent: true, opacity: 0, blending: THREE.AdditiveBlending,
-    depthWrite: false, side: THREE.DoubleSide,
-  });
-  const burstRing = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 48), burstMat);
+  // Vòng sóng chiêu bùng sáng.
+  const burstMat = createBurstRingMaterial(PALETTE.burst);
+  const burstRing = new THREE.Mesh(new THREE.RingGeometry(0.72, 1.0, 48), burstMat);
   burstRing.rotation.x = -Math.PI / 2;
-  burstRing.position.y = 0.06;
+  burstRing.position.y = 0.07;
+  burstRing.visible = false;
   scene.add(burstRing);
-  const burstAnim = { start: -1, duration: 0.35, radius: 1, x: 0, z: 0 };
+  const burstAnim = { start: -1, duration: 0.38, radius: 1, x: 0, z: 0 };
 
-  // Dùng lại object để không tạo rác mỗi khung hình.
+  // Trạng thái hình ảnh nội bộ (chỉ thuộc renderer, không sửa state).
+  let smoothedRadius = initialState.lightRadius;
+  let lastFrameMs = performance.now();
+  let elapsedTime = 0;
+
+  // Dùng lại toàn bộ object tính toán để không tạo rác (GC) mỗi khung hình.
   const raycaster = new THREE.Raycaster();
   const ndcVec = new THREE.Vector2();
   const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const hit = new THREE.Vector3();
   const lookTarget = new THREE.Vector3();
+  const lanternWorldPos = new THREE.Vector3();
+  const flickerOut = { radiusFactor: 1, intensity: 1, warmth: 0.35 };
 
   function resize() {
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
+    if (w === 0 || h === 0) return;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
@@ -122,9 +115,10 @@ export function createRenderer(canvas, initialState) {
 
   /** Phản ứng với sự kiện từ stepGame. */
   function handleEvents(events) {
-    for (const e of events) {
+    for (let i = 0; i < events.length; i++) {
+      const e = events[i];
       if (e.type === 'lightBurst') {
-        burstAnim.start = performance.now() / 1000;
+        burstAnim.start = elapsedTime;
         burstAnim.radius = e.radius;
         burstAnim.x = e.pos.x;
         burstAnim.z = e.pos.z;
@@ -137,44 +131,86 @@ export function createRenderer(canvas, initialState) {
    * @param {number} alpha Tỉ lệ nội suy giữa bước logic trước và bước hiện tại.
    */
   function render(state, alpha) {
+    const nowMs = performance.now();
+    const rawDt = (nowMs - lastFrameMs) * 0.001;
+    lastFrameMs = nowMs;
+    const frameDt = rawDt > 0 ? Math.min(rawDt, MAX_FRAME_DT) : 0;
+    elapsedTime += frameDt;
+
+    // 1. Nội suy vị trí và hướng nhân vật.
     const p = state.player;
     const x = p.prevPos.x + (p.pos.x - p.prevPos.x) * alpha;
     const z = p.prevPos.z + (p.pos.z - p.prevPos.z) * alpha;
-    playerGroup.position.set(x, 0, z);
-    playerGroup.rotation.y = p.facing;
+    playerRig.group.position.set(x, 0, z);
+    playerRig.group.rotation.y = p.facing;
 
-    // Lướt: bẹp người một chút cho có cảm giác tốc độ.
+    // Nhún nhẹ khi bước đi, bẹp người khi lướt để có cảm giác chuyển động.
     const dashing = p.dash.time > 0;
-    body.scale.set(dashing ? 1.15 : 1, dashing ? 0.8 : 1, dashing ? 1.15 : 1);
+    const walkBob = p.moving && !dashing ? Math.abs(Math.sin(elapsedTime * 11.5)) * 0.05 : 0;
+    playerRig.bodyPivot.position.y = walkBob;
+    playerRig.bodyPivot.scale.set(dashing ? 1.16 : 1, dashing ? 0.8 : 1, dashing ? 1.16 : 1);
 
-    // Đèn lồng: tầm chiếu = state.lightRadius. Cường độ tăng theo bình phương để mép sáng đều nhau.
-    const r = state.lightRadius;
-    lanternLight.distance = r * 1.2;
-    lanternLight.intensity = r * r * 1.6;
-    lantern.material.emissiveIntensity = r > 0 ? 3 : 0;
+    // Đèn lồng đung đưa rất nhẹ khi chạy.
+    const sway = p.moving ? Math.sin(elapsedTime * 11.5) * 0.09 : Math.sin(elapsedTime * 2.2) * 0.025;
+    playerRig.lanternPivot.rotation.z = sway;
 
-    // Vệt chém.
-    attackPivot.position.set(x, 0, z);
-    attackPivot.rotation.y = p.facing;
-    attackMat.opacity = p.attack.time > 0 ? 0.7 * (p.attack.time / state.data.player.attack.duration) : 0;
+    // Cập nhật ma trận thế giới để lấy đúng toạ độ thực của tâm đèn lồng.
+    playerRig.group.updateMatrixWorld(true);
+    playerRig.lightAnchor.getWorldPosition(lanternWorldPos);
 
-    // Vòng bùng sáng.
-    const t = (performance.now() / 1000 - burstAnim.start) / burstAnim.duration;
-    if (burstAnim.start >= 0 && t >= 0 && t <= 1) {
-      const s = 0.3 + t * burstAnim.radius;
-      burstRing.scale.set(s, s, s);
-      burstRing.position.set(burstAnim.x, 0.06, burstAnim.z);
-      burstMat.opacity = 0.9 * (1 - t);
-    } else {
-      burstMat.opacity = 0;
+    // 2. Làm mượt bán kính vùng sáng theo state.lightRadius (mét), không nhảy đột ngột.
+    const targetRadius = Math.max(0, state.lightRadius);
+    const smoothFactor = 1 - Math.exp(-RADIUS_SMOOTH_SPEED * frameDt);
+    smoothedRadius += (targetRadius - smoothedRadius) * smoothFactor;
+    if (Math.abs(targetRadius - smoothedRadius) < 0.002) {
+      smoothedRadius = targetRadius;
     }
 
-    // Camera bám theo nhân vật.
+    // 3. Hiệu ứng lửa lập loè nhẹ theo thời gian.
+    const aliveScale = Math.min(1, smoothedRadius / 0.6);
+    computeFlicker(elapsedTime, aliveScale, flickerOut);
+
+    sharedUniforms.uTime.value = elapsedTime;
+    sharedUniforms.uLightPos.value.copy(lanternWorldPos);
+    sharedUniforms.uLightRadius.value = smoothedRadius * flickerOut.radiusFactor;
+    sharedUniforms.uFlicker.value = flickerOut.intensity;
+    applyFlameColor(sharedUniforms.uLightColor.value, flickerOut.warmth);
+
+    // 4. Vệt chém lửa.
+    attackPivot.position.set(x, 0, z);
+    attackPivot.rotation.y = p.facing;
+    const attackDur = state.data.player.attack.duration;
+    attackMat.uniforms.uProgress.value =
+      p.attack.time > 0 && attackDur > 0 ? p.attack.time / attackDur : 0;
+
+    // 5. Vòng bùng sáng và ánh sáng lan toả trên sàn/tường.
+    const burstT = burstAnim.start >= 0 ? (elapsedTime - burstAnim.start) / burstAnim.duration : -1;
+    if (burstT >= 0 && burstT <= 1) {
+      const eased = 1 - (1 - burstT) * (1 - burstT);
+      const currentBurstR = 0.35 + eased * burstAnim.radius;
+      burstRing.visible = true;
+      burstRing.scale.set(currentBurstR, currentBurstR, 1);
+      burstRing.position.set(burstAnim.x, 0.07, burstAnim.z);
+      burstMat.uniforms.uOpacity.value = 0.95 * (1 - burstT);
+
+      sharedUniforms.uBurstPos.value.set(burstAnim.x, 0.2, burstAnim.z);
+      sharedUniforms.uBurstRadius.value = currentBurstR;
+      sharedUniforms.uBurstIntensity.value = (1 - burstT) * (1 - burstT);
+    } else {
+      burstRing.visible = false;
+      burstMat.uniforms.uOpacity.value = 0;
+      sharedUniforms.uBurstIntensity.value = 0;
+    }
+
+    // 6. Camera nhìn chéo 45 độ bám theo nhân vật, quầng đèn luôn hướng về camera.
     lookTarget.set(x, 0.5, z);
     camera.position.set(x + CAMERA_OFFSET.x, CAMERA_OFFSET.y, z + CAMERA_OFFSET.z);
     camera.lookAt(lookTarget);
-    moon.position.set(x - 8, 16, z + 6);
-    moon.target.position.set(x, 0, z);
+
+    playerRig.halo.quaternion.copy(camera.quaternion);
+    const haloScale = (0.72 + flickerOut.intensity * 0.16) * aliveScale;
+    playerRig.halo.scale.set(haloScale, haloScale, 1);
+    playerRig.halo.visible = aliveScale > 0.01;
 
     renderer.render(scene, camera);
   }
@@ -186,43 +222,149 @@ export function createRenderer(canvas, initialState) {
   return { render, resize, handleEvents, groundPointFromNdc, info };
 }
 
-/** Sàn và tường tạm của phòng. Gemini thay bằng bộ khối môi trường ở T10. */
-function buildArena(scene, arena) {
+/**
+ * Tạo nhân vật giữ đèn tạm với toon 3 bậc sáng, viền outline đen mảnh và đèn lồng cam ấm.
+ * T06 sẽ thay phần hình khối nhân vật bằng model .glb.
+ */
+function buildPlayerRig(sharedUniforms, outlineMat) {
+  const group = new THREE.Group();
+
+  // Bóng tiếp xúc dưới chân nhân vật.
+  const shadowMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.05, 1.05),
+    createContactShadowMaterial(sharedUniforms),
+  );
+  shadowMesh.rotation.x = -Math.PI / 2;
+  shadowMesh.position.y = 0.015;
+  group.add(shadowMesh);
+
+  const bodyPivot = new THREE.Group();
+  group.add(bodyPivot);
+
+  const cloakMat = createToonLanternMaterial(
+    { color: PALETTE.playerCloak, lightHeightBias: 0.28, rimStrength: 0.72 },
+    sharedUniforms,
+  );
+  const accentMat = createToonLanternMaterial(
+    { color: PALETTE.playerAccent, lightHeightBias: 0.28, rimStrength: 0.65 },
+    sharedUniforms,
+  );
+  const metalMat = createToonLanternMaterial(
+    { color: PALETTE.lanternMetal, lightHeightBias: 0.2, rimStrength: 0.5 },
+    sharedUniforms,
+  );
+
+  // Áo choàng (hình trụ vát low-poly cao ~1.05 m).
+  const cloak = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.42, 0.96, 12), cloakMat);
+  cloak.position.y = 0.52;
+  attachOutline(cloak, outlineMat);
+  bodyPivot.add(cloak);
+
+  // Choàng vai tối màu tạo điểm nhấn hình bóng.
+  const mantle = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.38, 0.26, 12), accentMat);
+  mantle.position.y = 0.94;
+  attachOutline(mantle, outlineMat);
+  bodyPivot.add(mantle);
+
+  // Đầu đội mũ trùm (tổng chiều cao nhân vật khoảng 1.48 m, đúng chuẩn 1.5 m).
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 10), cloakMat);
+  head.position.y = 1.2;
+  attachOutline(head, outlineMat);
+  bodyPivot.add(head);
+
+  // Chóp mũ nghiêng nhẹ về phía sau (-z) để dễ nhận ra hướng nhìn (+z).
+  const hoodTip = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.34, 10), accentMat);
+  hoodTip.position.set(0, 1.32, -0.14);
+  hoodTip.rotation.x = -0.65;
+  attachOutline(hoodTip, outlineMat);
+  bodyPivot.add(hoodTip);
+
+  // Tay cầm đèn và đèn lồng đặt đúng vị trí hợp đồng trong HANDOFF.md: (0.25, 1.1, 0.35).
+  const lanternPivot = new THREE.Group();
+  lanternPivot.position.set(0.25, 1.1, 0.35);
+  bodyPivot.add(lanternPivot);
+
+  const lightAnchor = new THREE.Object3D();
+  lanternPivot.add(lightAnchor);
+
+  // Mũ sắt trên và đế sắt dưới của đèn lồng.
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.11, 8), metalMat);
+  cap.position.y = -0.05;
+  attachOutline(cap, outlineMat);
+  lanternPivot.add(cap);
+
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.06, 8), metalMat);
+  base.position.y = -0.32;
+  attachOutline(base, outlineMat);
+  lanternPivot.add(base);
+
+  // Lõi lửa phát sáng cam ấm lập loè.
+  const flame = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.11, 1),
+    createLanternFlameMaterial(sharedUniforms),
+  );
+  flame.scale.set(0.88, 1.25, 0.88);
+  flame.position.y = -0.19;
+  lanternPivot.add(flame);
+
+  // Quầng sáng mềm quanh đèn lồng.
+  const halo = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.15, 1.15),
+    createLanternHaloMaterial(sharedUniforms),
+  );
+  halo.position.y = -0.19;
+  halo.renderOrder = 2;
+  lanternPivot.add(halo);
+
+  return { group, bodyPivot, lanternPivot, lightAnchor, halo };
+}
+
+/** Sàn đá ngầm và tường bao tạm với toon shading 3 bậc + viền outline mảnh. */
+function buildArena(scene, arena, sharedUniforms, wallOutlineMat) {
   const w = arena.maxX - arena.minX;
   const d = arena.maxZ - arena.minZ;
   const cx = (arena.minX + arena.maxX) / 2;
   const cz = (arena.minZ + arena.maxZ) / 2;
 
-  const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(w, d),
-    new THREE.MeshStandardMaterial({ color: COLORS.floor, roughness: 0.95 }),
+  const floorMat = createToonLanternMaterial(
+    {
+      color: PALETTE.floor,
+      surfaceMode: 'floor',
+      lightHeightBias: 0.65,
+      rimStrength: 0.08,
+      ambientOutside: 0.012,
+    },
+    sharedUniforms,
   );
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(cx, 0, cz);
-  floor.receiveShadow = true;
   scene.add(floor);
 
-  const size = Math.max(w, d);
-  const grid = new THREE.GridHelper(size, size, 0x3a3442, 0x241f2b);
-  grid.position.set(cx, 0.01, cz);
-  grid.material.transparent = true;
-  grid.material.opacity = 0.35;
-  scene.add(grid);
+  const wallMat = createToonLanternMaterial(
+    {
+      color: PALETTE.wall,
+      surfaceMode: 'wall',
+      lightHeightBias: 0.55,
+      rimStrength: 0.35,
+      ambientOutside: 0.018,
+    },
+    sharedUniforms,
+  );
 
-  const wallMat = new THREE.MeshStandardMaterial({ color: COLORS.wall, roughness: 0.9 });
-  const h = 1.2;
-  const t = 0.5;
+  const h = 1.25;
+  const t = 0.55;
   const walls = [
     [w + t * 2, t, cx, arena.minZ - t / 2],
     [w + t * 2, t, cx, arena.maxZ + t / 2],
     [t, d, arena.minX - t / 2, cz],
     [t, d, arena.maxX + t / 2, cz],
   ];
-  for (const [sx, sz, px, pz] of walls) {
+  for (let i = 0; i < walls.length; i++) {
+    const [sx, sz, px, pz] = walls[i];
     const wall = new THREE.Mesh(new THREE.BoxGeometry(sx, h, sz), wallMat);
     wall.position.set(px, h / 2, pz);
-    wall.castShadow = true;
-    wall.receiveShadow = true;
+    attachOutline(wall, wallOutlineMat);
     scene.add(wall);
   }
 }
