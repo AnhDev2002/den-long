@@ -1,0 +1,40 @@
+.upgrade-picker {
+  box-sizing: border-box;
+  width: min(48rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  padding: clamp(1rem, 4vw, 2rem);
+  border: 1px solid #73543c;
+  border-radius: 1rem;
+  background: #191419;
+  color: #f3e6cf;
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+
+.upgrade-picker::backdrop { background: rgb(7 6 11 / 85%); }
+.upgrade-picker h2 { margin: 0 0 1rem; color: #ffd27a; }
+.upgrade-picker-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: .75rem;
+}
+
+.upgrade-picker button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: .5rem;
+  padding: 1rem;
+  border: 1px solid #806650;
+  border-radius: .6rem;
+  background: #2a2228;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.upgrade-picker button:hover,
+.upgrade-picker button:focus-visible { background: #382a28; border-color: #ffd27a; }
+.upgrade-picker button:focus-visible { outline: 2px solid #ffd27a; outline-offset: 2px; }
+.upgrade-picker strong { font-size: 1.15rem; }
+.upgrade-picker kbd { color: #ffd27a; font: bold .9rem monospace; }

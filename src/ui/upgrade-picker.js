@@ -1,0 +1,60 @@
+/**
+ * Hiện các thẻ đã rút. Bên gọi tạm dừng lượt chơi và xử lý thẻ được chọn.
+ * @param {import('../upgrades/upgrades.js').Upgrade[]} choices Từ một đến ba thẻ.
+ * @param {(upgrade: import('../upgrades/upgrades.js').Upgrade) => void} onChoose
+ * @returns {() => void} Đóng màn hình khi huỷ lượt chơi.
+ */
+export function showUpgradePicker(choices, onChoose) {
+  if (choices.length < 1 || choices.length > 3) {
+    throw new RangeError('Cần từ một đến ba thẻ nâng cấp.');
+  }
+  const dialog = document.createElement('dialog');
+  dialog.className = 'upgrade-picker';
+  const title = document.createElement('h2');
+  title.textContent = 'Chọn bấc đèn';
+  dialog.setAttribute('aria-label', title.textContent);
+  const cards = document.createElement('div');
+  cards.className = 'upgrade-picker-cards';
+  const style = document.createElement('link');
+  style.rel = 'stylesheet';
+  style.href = new URL('./upgrade-picker.css', import.meta.url).href;
+  dialog.append(style, title, cards);
+
+  function close() {
+    dialog.close();
+    dialog.remove();
+  }
+  function choose(upgrade) {
+    if (!dialog.open) return;
+    close();
+    onChoose(upgrade);
+  }
+
+  choices.forEach((upgrade, index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    const shortcut = String(index + 1);
+    button.setAttribute('aria-keyshortcuts', shortcut);
+    const key = document.createElement('kbd');
+    key.textContent = shortcut;
+    const name = document.createElement('strong');
+    name.textContent = upgrade.name;
+    const description = document.createElement('span');
+    description.textContent = upgrade.description;
+    button.append(key, name, description);
+    button.addEventListener('click', () => choose(upgrade));
+    cards.append(button);
+  });
+  dialog.addEventListener('cancel', (event) => event.preventDefault());
+  dialog.addEventListener('keydown', (event) => {
+    event.stopPropagation();
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const index = ['1', '2', '3'].indexOf(event.key);
+    if (!choices[index]) return;
+    event.preventDefault();
+    if (!event.repeat) choose(choices[index]);
+  });
+  document.body.append(dialog);
+  dialog.showModal();
+  return close;
+}
