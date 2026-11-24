@@ -1,0 +1,25 @@
+// Tập hợp export của thư mục shader để renderer và các tác vụ sau (T06, T08, T10) dùng chung.
+
+export {
+  PALETTE,
+  createLanternUniforms,
+  bindSharedUniforms,
+  computeFlicker,
+  applyFlameColor,
+} from './lantern-uniforms.js';
+
+export { createToonLanternMaterial } from './toon-lantern-material.js';
+
+export {
+  createOutlineMaterial,
+  buildSmoothNormalGeometry,
+  attachOutline,
+} from './outline-material.js';
+
+export {
+  createLanternFlameMaterial,
+  createLanternHaloMaterial,
+  createAttackArcMaterial,
+  createBurstRingMaterial,
+  createContactShadowMaterial,
+} from './lantern-fx-materials.js';
