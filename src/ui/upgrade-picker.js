@@ -1,3 +1,7 @@
+import './upgrade-picker.css';
+
+const OPENING_GUARD_MS = 400;
+
 /**
  * Hiện các thẻ đã rút. Bên gọi tạm dừng lượt chơi và xử lý thẻ được chọn.
  * @param {import('../upgrades/upgrades.js').Upgrade[]} choices Từ một đến ba thẻ.
@@ -10,15 +14,13 @@ export function showUpgradePicker(choices, onChoose) {
   }
   const dialog = document.createElement('dialog');
   dialog.className = 'upgrade-picker';
+  dialog.tabIndex = -1;
   const title = document.createElement('h2');
   title.textContent = 'Chọn bấc đèn';
   dialog.setAttribute('aria-label', title.textContent);
   const cards = document.createElement('div');
   cards.className = 'upgrade-picker-cards';
-  const style = document.createElement('link');
-  style.rel = 'stylesheet';
-  style.href = new URL('./upgrade-picker.css', import.meta.url).href;
-  dialog.append(style, title, cards);
+  dialog.append(title, cards);
 
   function close() {
     dialog.close();
@@ -42,12 +44,19 @@ export function showUpgradePicker(choices, onChoose) {
     const description = document.createElement('span');
     description.textContent = upgrade.description;
     button.append(key, name, description);
-    button.addEventListener('click', () => choose(upgrade));
+    button.addEventListener('click', (event) => {
+      // Click sinh từ bàn phím có detail bằng 0.
+      if (event.detail > 0 && performance.now() >= acceptInputAt) choose(upgrade);
+    });
     cards.append(button);
   });
   dialog.addEventListener('cancel', (event) => event.preventDefault());
   dialog.addEventListener('keydown', (event) => {
     event.stopPropagation();
+    if (performance.now() < acceptInputAt || event.key === ' ' || event.key === 'Enter') {
+      event.preventDefault();
+      return;
+    }
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const index = ['1', '2', '3'].indexOf(event.key);
     if (!choices[index]) return;
@@ -56,5 +65,7 @@ export function showUpgradePicker(choices, onChoose) {
   });
   document.body.append(dialog);
   dialog.showModal();
+  const acceptInputAt = performance.now() + OPENING_GUARD_MS;
+  dialog.focus();
   return close;
 }

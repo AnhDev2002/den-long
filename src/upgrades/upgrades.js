@@ -4,6 +4,15 @@
  */
 
 /**
+ * @param {Upgrade[]} upgrades Danh mục nâng cấp của game.
+ * @param {{specials?: Record<string, boolean>}} runData Dữ liệu của lượt hiện tại.
+ * @returns {Upgrade[]} Các thẻ còn có thể rút trong lượt này.
+ */
+export function availableUpgrades(upgrades, runData) {
+  return upgrades.filter((upgrade) => !upgrade.special || !runData.specials?.[upgrade.special]);
+}
+
+/**
  * Rút thẻ theo id, tối đa bằng số nâng cấp khác nhau trong danh mục.
  * @param {Upgrade[]} upgrades
  * @param {number} count Số thẻ cần rút.

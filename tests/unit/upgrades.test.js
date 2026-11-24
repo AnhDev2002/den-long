@@ -1,7 +1,22 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { rollChoices, applyUpgrade } from '../../src/upgrades/upgrades.js';
+import { availableUpgrades, rollChoices, applyUpgrade } from '../../src/upgrades/upgrades.js';
 import { loadData } from './helpers.js';
+
+test('lượt mới có thể rút toàn bộ danh mục nâng cấp', () => {
+  const run = loadData();
+  assert.deepEqual(availableUpgrades(run.upgrades, run), run.upgrades);
+});
+
+test('bỏ các special đã bật, giữ thẻ chỉ số và special chưa bật', () => {
+  const catalog = loadData().upgrades;
+  const original = structuredClone(catalog);
+  const run = { specials: { pierce: true, doubleStrike: true, fireTrail: false } };
+  const available = availableUpgrades(catalog, run);
+  const expected = original.filter((u) => !u.special || u.special === 'fireTrail');
+  assert.deepEqual(available, expected);
+  assert.deepEqual(catalog, original);
+});
 
 test('rút theo RNG truyền vào, giữ nguyên danh mục', () => {
   const { upgrades } = loadData();
