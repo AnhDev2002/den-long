@@ -1,0 +1,97 @@
+# Quy ước làm việc chung
+
+Ba AI cùng làm dự án này: **Claude Code**, **Gemini 4 Neon** (trong Google Antigravity) và **Codex** (GPT-6 Astra).
+Mọi AI đọc file này trước khi viết code. Người điều phối dán file này vào đầu prompt nếu AI chưa tự đọc.
+
+## 1. Công nghệ
+
+- JavaScript (ES modules), không TypeScript. Ghi kiểu bằng JSDoc khi hàm được dùng ở thư mục khác.
+- Three.js để vẽ, Vite để chạy và build.
+- Test logic bằng `node --test` (có sẵn trong Node, không cần cài gì). Chạy: `npm test`.
+- Không thêm thư viện mới khi chưa hỏi người điều phối.
+
+## 2. Ai sửa thư mục nào
+
+Chỉ sửa trong thư mục của mình. Cần đổi chỗ của người khác thì ghi yêu cầu vào `docs/HANDOFF.md`.
+
+| Thư mục | Chủ | Ghi chú |
+| --- | --- | --- |
+| `src/core`, `src/player`, `src/systems`, `src/enemies`, `src/levels`, `src/assets`, `src/debug` | Claude Code | Logic lõi |
+| `src/render`, `src/audio`, `assets/` | Gemini 4 Neon | Hình, shader, hiệu ứng, model, âm thanh |
+| `src/upgrades`, `src/ui`, `src/meta`, `tests/e2e`, `tools/` | Codex | Nâng cấp, giao diện, lưu game, test tự động, công cụ cân bằng |
+| `data/*.json` | Claude Code (Codex được sửa `upgrades.json`) | Chỉ số game |
+| `tests/unit` | Ai viết code nào thì viết test cho code đó | |
+| `CONVENTIONS.md`, `docs/` | Người điều phối duyệt mọi thay đổi | |
+
+## 3. Kiến trúc: logic tách khỏi hình vẽ
+
+```
+bàn phím, chuột ──> input.read() ──> stepGame(state, input, dt) ──> state + events
+                                                                      │
+                                     renderer.render(state, alpha) <──┘ (chỉ đọc)
+                                     renderer.handleEvents(events)
+                                     ui, audio cũng chỉ đọc state và events
+```
+
+- **Logic không import `three` và không đụng DOM.** Mọi file trong thư mục của Claude Code và trong `src/upgrades`, `src/meta` phải chạy được trong Node để test.
+- **Hình vẽ, UI và âm thanh không bao giờ sửa `state`.** Muốn game làm gì thì logic phải phát ra sự kiện, hoặc thêm một trường mới vào state (ghi vào mục 5).
+- Logic chạy bước cố định 1/60 giây (`LOGIC_STEP`). Renderer nội suy bằng `alpha` nên vẫn mượt ở 120 fps.
+- Mọi chỉ số (máu, tốc độ, sát thương...) để trong `data/*.json`, không viết cứng trong code.
+
+## 4. Toạ độ và đơn vị
+
+- 1 đơn vị = 1 mét. Thời gian tính bằng giây. Góc tính bằng radian (trong JSON thì độ, tên trường có chữ `Degrees`).
+- Mặt đất là mặt phẳng x–z, trục y hướng lên. Vị trí logic chỉ có `{ x, z }`.
+- `facing = 0` là hướng +z. `facing = Math.atan2(dx, dz)`. Trong Three.js dùng thẳng `object.rotation.y = facing`.
+- Camera nhìn chéo 45 độ từ phía +x, +z (`CAMERA_OFFSET` trong `src/core/constants.js`).
+
+## 5. Hợp đồng state (các trường được phép đọc)
+
+Đổi tên hay xoá trường nào dưới đây là phá hợp đồng: phải báo trong `docs/HANDOFF.md` trước.
+
+| Trường | Kiểu | Ý nghĩa |
+| --- | --- | --- |
+| `state.status` | `'playing' \| 'lost' \| 'won'` | Trạng thái lượt chơi |
+| `state.time` | số (giây) | Thời gian đã chơi trong lượt |
+| `state.arena` | `{minX, maxX, minZ, maxZ}` | Biên phòng hiện tại |
+| `state.player.pos`, `state.player.prevPos` | `{x, z}` | Vị trí bước này và bước trước (để nội suy) |
+| `state.player.facing` | số (radian) | Hướng nhìn |
+| `state.player.moving` | boolean | Đang di chuyển |
+| `state.player.dash.time` | số (giây) | > 0 nghĩa là đang lướt |
+| `state.player.attack.time` | số (giây) | > 0 nghĩa là đang vung đòn |
+| `state.light.value`, `state.light.max` | số | Lượng ánh sáng (máu) |
+| `state.lightRadius` | số (mét) | **Bán kính vùng sáng. Shader đèn lồng đọc trường này.** 0 nghĩa là đèn tắt |
+| `state.enemies` | mảng | Quái trong phòng (T07 sẽ định nghĩa từng phần tử) |
+| `state.data` | object | Dữ liệu đã nạp từ `data/*.json` |
+
+## 6. Sự kiện (`stepGame` trả về mảng)
+
+| `type` | Trường kèm theo | Khi nào |
+| --- | --- | --- |
+| `dash` | `pos`, `dir` | Bắt đầu lướt |
+| `attack` | `origin`, `facing`, `range`, `arcDegrees`, `damage` | Vung một đòn |
+| `lightBurst` | `pos`, `radius`, `damage` | Dùng chiêu bùng sáng thành công |
+| `lightBurstFailed` | | Không đủ sáng để bùng |
+| `lightOut` | | Hết sáng, thua |
+
+Thêm sự kiện mới thì thêm dòng vào bảng này cùng lúc với code.
+
+## 7. Asset 3D (cho Gemini)
+
+- Định dạng glTF 2.0 (`.glb`), nén hình học bằng Draco, texture KTX2 cỡ 1K–2K.
+- 1 đơn vị = 1 mét. Gốc toạ độ ở giữa bàn chân. Mặt trước nhìn về +z.
+- Nhân vật cao khoảng 1,5 m. Khối môi trường theo ô lưới `tileSize` trong `data/rooms.json` (2 m).
+- Tên animation: `idle`, `run`, `attack`, `dash`, `hit`, `death`.
+- Ngân sách mỗi khung hình: dưới 200 draw call, dưới 300.000 tam giác. HUD tạm hiện cả hai con số này.
+
+## 8. Code
+
+- Tên biến, hàm, file bằng tiếng Anh (`camelCase` cho biến và hàm, `kebab-case` cho tên file). Chú thích bằng tiếng Việt.
+- Mỗi hàm logic mới có ít nhất một test trong `tests/unit`. `npm test` phải xanh trước khi gộp nhánh.
+- Không tạo object mới trong vòng lặp vẽ nếu dùng lại được (tránh giật do dọn rác).
+
+## 9. Git
+
+- Nhánh `main` luôn chạy được. Mỗi việc một nhánh, đặt tên theo mã việc: `t05-shader-den-long`, `t11-nang-cap`.
+- Commit nhỏ, thông điệp ghi mã việc đầu tiên: `T05: thêm shader vùng sáng`.
+- Trước khi gộp vào `main`: chạy `npm test`, rồi nhờ AI khác review (việc T21).

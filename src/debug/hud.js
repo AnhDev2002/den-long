@@ -1,0 +1,35 @@
+// HUD TẠM để thử game: thanh ánh sáng, FPS, số draw call.
+// Codex thay bằng giao diện thật ở T12 (src/ui). Khi đó xoá file này và dòng gọi trong main.js.
+
+export function createDebugHud(el) {
+  let frames = 0;
+  let fps = 0;
+  let last = performance.now();
+
+  return {
+    /** Gọi mỗi khung hình. */
+    update(state, renderInfo) {
+      frames++;
+      const now = performance.now();
+      if (now - last >= 500) {
+        fps = Math.round((frames * 1000) / (now - last));
+        frames = 0;
+        last = now;
+        draw(state, renderInfo);
+      } else if (state.status !== 'playing') {
+        draw(state, renderInfo);
+      }
+    },
+  };
+
+  function draw(state, info) {
+    const pct = Math.round((state.light.value / state.light.max) * 100);
+    el.innerHTML = `
+      <div>Ánh sáng ${Math.round(state.light.value)}/${state.light.max}</div>
+      <div class="bar"><div style="width:${pct}%"></div></div>
+      <div class="muted">${fps} fps · ${info.drawCalls} draw call · ${info.triangles} tam giác · bán kính ${state.lightRadius.toFixed(1)} m</div>
+      <div class="muted">WASD đi · chuột trái đánh · chuột phải bùng sáng · Space lướt · K trừ sáng (thử) · R chơi lại</div>
+      ${state.status === 'lost' ? '<div class="lost">Đèn đã tắt. Nhấn R để chơi lại.</div>' : ''}
+    `;
+  }
+}

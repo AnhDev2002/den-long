@@ -1,0 +1,19 @@
+{
+  "name": "den-long-cuoi-cung",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Đèn Lồng Cuối Cùng - game roguelite 3D chạy trên trình duyệt",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test \"tests/unit/*.test.js\""
+  },
+  "dependencies": {
+    "three": ">=0.170.0 <1.0.0"
+  },
+  "devDependencies": {
+    "vite": "^6.0.0 || ^7.0.0"
+  }
+}

@@ -1,0 +1,61 @@
+// Kiểm tra file dữ liệu để không ai (người hay AI) lỡ tay làm hỏng khi chỉnh chỉ số.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { loadData } from './helpers.js';
+
+const data = loadData();
+
+const isPositive = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0;
+
+function getPath(obj, path) {
+  return path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
+}
+
+test('chỉ số nhân vật đều là số dương', () => {
+  const p = data.player;
+  for (const v of [p.radius, p.moveSpeed, p.dash.speed, p.dash.duration, p.dash.cooldown,
+    p.attack.damage, p.attack.range, p.attack.arcDegrees, p.attack.cooldown, p.attack.duration]) {
+    assert.ok(isPositive(v), `giá trị không hợp lệ: ${v}`);
+  }
+  assert.ok(p.attack.duration <= p.attack.cooldown, 'vệt chém dài hơn thời gian hồi đòn');
+});
+
+test('ánh sáng hợp lệ', () => {
+  const l = data.light;
+  assert.ok(isPositive(l.max) && l.start <= l.max);
+  assert.ok(l.minRadius > 0 && l.minRadius < l.maxRadius);
+  assert.ok(l.burstCost < l.start, 'bùng sáng tốn nhiều hơn lượng sáng ban đầu');
+});
+
+test('đủ 3 loại quái và 1 boss, mỗi con có tên và máu', () => {
+  for (const id of ['crawler', 'spitter', 'bomber', 'boss']) {
+    const e = data.enemies[id];
+    assert.ok(e, `thiếu quái ${id}`);
+    assert.ok(typeof e.name === 'string' && e.name.length > 0);
+    assert.ok(isPositive(e.hp) && isPositive(e.speed) && isPositive(e.radius) && isPositive(e.lightDamage));
+  }
+});
+
+test('đủ 10 nâng cấp, id không trùng, chỉ số trỏ tới đúng chỗ', () => {
+  assert.equal(data.upgrades.length, 10);
+  const ids = new Set(data.upgrades.map((u) => u.id));
+  assert.equal(ids.size, data.upgrades.length, 'id nâng cấp bị trùng');
+  for (const u of data.upgrades) {
+    assert.ok(u.name && u.description, `nâng cấp ${u.id} thiếu tên hoặc mô tả`);
+    assert.ok(u.effects || u.special, `nâng cấp ${u.id} không có hiệu ứng`);
+    for (const eff of u.effects ?? []) {
+      assert.ok(['add', 'mul'].includes(eff.op), `${u.id}: op phải là add hoặc mul`);
+      assert.equal(typeof getPath(data, eff.stat), 'number', `${u.id}: không có chỉ số ${eff.stat}`);
+    }
+  }
+});
+
+test('phòng: đủ số phòng, boss ở phòng cuối, quái trong phòng đều có trong enemies.json', () => {
+  const r = data.rooms;
+  assert.equal(r.bossRoom, r.roomsPerRun);
+  for (let i = 1; i <= r.roomsPerRun; i++) {
+    const spawns = r.enemiesPerRoom[String(i)];
+    assert.ok(spawns, `thiếu cấu hình phòng ${i}`);
+    for (const id of Object.keys(spawns)) assert.ok(data.enemies[id], `phòng ${i}: không có quái ${id}`);
+  }
+});

@@ -1,0 +1,10 @@
+{
+  "max": 100,
+  "start": 100,
+  "minRadius": 2.5,
+  "maxRadius": 9,
+  "burstCost": 15,
+  "burstRadius": 5,
+  "burstDamage": 25,
+  "restorePerKill": 0
+}

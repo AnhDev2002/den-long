@@ -1,0 +1,48 @@
+{
+  "crawler": {
+    "name": "Bóng Bò",
+    "role": "Lao vào cận chiến",
+    "hp": 30,
+    "radius": 0.45,
+    "speed": 3.2,
+    "lightDamage": 8,
+    "attackRange": 1.0,
+    "attackCooldown": 1.0,
+    "ashDrop": 1
+  },
+  "spitter": {
+    "name": "Bóng Phun",
+    "role": "Bắn từ xa, giữ khoảng cách",
+    "hp": 20,
+    "radius": 0.4,
+    "speed": 2.2,
+    "lightDamage": 6,
+    "preferredDistance": 6,
+    "projectileSpeed": 7,
+    "fireCooldown": 1.8,
+    "ashDrop": 1
+  },
+  "bomber": {
+    "name": "Bóng Nổ",
+    "role": "Lao tới rồi tự nổ, dập tắt ánh sáng xung quanh",
+    "hp": 15,
+    "radius": 0.4,
+    "speed": 4,
+    "lightDamage": 18,
+    "fuseTime": 0.8,
+    "explosionRadius": 2.2,
+    "ashDrop": 2
+  },
+  "boss": {
+    "name": "Người Nuốt Đèn",
+    "role": "Boss phòng 5: hút ánh sáng, phải phá cột bóng tối để lộ điểm yếu",
+    "hp": 400,
+    "radius": 1.4,
+    "speed": 1.8,
+    "lightDamage": 15,
+    "drainPerSecond": 4,
+    "pillarCount": 4,
+    "pillarHp": 40,
+    "ashDrop": 25
+  }
+}

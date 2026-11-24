@@ -1,0 +1,16 @@
+{
+  "radius": 0.4,
+  "moveSpeed": 6,
+  "dash": {
+    "speed": 18,
+    "duration": 0.15,
+    "cooldown": 0.8
+  },
+  "attack": {
+    "damage": 10,
+    "range": 1.8,
+    "arcDegrees": 100,
+    "cooldown": 0.35,
+    "duration": 0.12
+  }
+}

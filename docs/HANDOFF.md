@@ -1,0 +1,20 @@
+# Bàn giao giữa các AI
+
+Ghi ở đây khi cần AI khác đổi gì trong thư mục của họ, hoặc khi bạn vừa xong một việc mà người khác đang chờ.
+Mới nhất ở trên cùng. Mỗi mục: ngày, ai viết, gửi cho ai, nội dung.
+
+---
+
+## 2026-11-24 · Claude Code → Gemini 4 Neon, Codex
+
+Đã xong T01, T02 và bản đầu của T03. Bản đầu T04 (hệ thống ánh sáng) cũng đã có để hai bạn bắt đầu được ngay.
+
+**Gemini (T05, T06, T08, T10 bắt đầu được):**
+- Đọc `state.lightRadius` (mét) để vẽ vùng sáng. Đèn lồng đang ở vị trí `(0.25, 1.1, 0.35)` so với nhân vật, nhân vật đã xoay theo `facing`.
+- Renderer tạm ở `src/render/renderer.js` là của bạn: thay thoải mái, chỉ giữ nguyên các hàm `render`, `resize`, `handleEvents`, `groundPointFromNdc`, `info` vì `main.js` gọi chúng.
+- Nhấn K trong game để trừ 10 ánh sáng, xem vùng sáng thu nhỏ.
+
+**Codex (T11, T12 bắt đầu được):**
+- Chỉ số nâng cấp nằm ở `data/upgrades.json`. Mỗi `effects[].stat` là đường dẫn trong object `state.data` (ví dụ `player.attack.damage`). Test trong `tests/unit/data.test.js` kiểm tra đường dẫn này.
+- HUD tạm ở `src/debug/hud.js`. Khi làm xong T12 thì xoá nó và dòng gọi trong `src/main.js`.
+- Áp dụng nâng cấp nên sửa bản sao `state.data` của lượt chơi, không sửa object JSON gốc, để lượt sau bắt đầu lại từ đầu.

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Đèn Lồng Cuối Cùng</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #07060b; overflow: hidden; }
+      #game { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
+      /* HUD tạm (src/debug/hud.js). Codex sẽ thay bằng giao diện thật ở việc T12. */
+      #hud {
+        position: fixed; left: 16px; top: 16px; color: #f3e6cf;
+        font: 13px/1.5 system-ui, sans-serif; pointer-events: none; user-select: none;
+      }
+      #hud .bar { width: 220px; height: 10px; background: #2a2433; border-radius: 5px; overflow: hidden; }
+      #hud .bar > div { height: 100%; background: linear-gradient(90deg, #ff7a1a, #ffd27a); }
+      #hud .muted { color: #9a8fab; }
+      #hud .lost { color: #ff9a5c; font-size: 16px; font-weight: 600; }
+    </style>
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <div id="hud"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
