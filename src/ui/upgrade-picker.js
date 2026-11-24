@@ -51,9 +51,16 @@ export function showUpgradePicker(choices, onChoose) {
     cards.append(button);
   });
   dialog.addEventListener('cancel', (event) => event.preventDefault());
+  dialog.addEventListener('close', () => {
+    // Khi chọn thẻ hoặc huỷ lượt, close() đã gỡ dialog khỏi DOM.
+    if (dialog.isConnected && !dialog.open) {
+      dialog.showModal();
+      dialog.focus();
+    }
+  });
   dialog.addEventListener('keydown', (event) => {
     event.stopPropagation();
-    if (performance.now() < acceptInputAt || event.key === ' ' || event.key === 'Enter') {
+    if (performance.now() < acceptInputAt || event.key === ' ' || event.key === 'Enter' || event.key === 'Escape') {
       event.preventDefault();
       return;
     }
