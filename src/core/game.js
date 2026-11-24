@@ -2,24 +2,63 @@
 // renderer, UI, test đều đọc object state trả về từ createGame (xem CONVENTIONS.md).
 
 import { createPlayer, updatePlayer } from '../player/player.js';
-import { createLight, lightRadius, spendLight, isLightOut } from '../systems/light/light.js';
+import { createLight, lightRadius, spendLight, isLightOut, damageLight, restoreLight } from '../systems/light/light.js';
+import { updateEnemies } from '../enemies/enemies.js';
+import {
+  resolveAttack,
+  resolveBurst,
+  updatePendingStrikes,
+  updateFireTrail,
+  updateHazards,
+  updateProjectiles,
+} from '../systems/combat/player-combat.js';
+import { startRoom } from '../levels/rooms.js';
+import { applyUpgrade } from '../upgrades/upgrades.js';
+import { createRng, randomSeed } from './rng.js';
 
 /**
  * @param {object} data Toàn bộ dữ liệu trong data/*.json: { player, light, enemies, upgrades, rooms }
+ * @param {{seed?: number}} [options]
  */
-export function createGame(data) {
+export function createGame(data, { seed = randomSeed() } = {}) {
   const { width, depth } = data.rooms.arena;
   const arena = { minX: -width / 2, maxX: width / 2, minZ: -depth / 2, maxZ: depth / 2 };
   const light = createLight(data.light);
-  return {
+  const state = {
     data,
+    seed,
+    rng: createRng(seed),
     time: 0,
-    status: 'playing', // 'playing' | 'lost' | 'won'
+    status: 'playing', // 'playing' | 'choosing' | 'lost' | 'won'
     arena,
     player: createPlayer(data.player, { x: 0, z: 0 }),
     light,
     lightRadius: lightRadius(light, data.light),
-    enemies: [], // T07 sẽ điền
+    room: null,
+    enemies: [],
+    projectiles: [],
+    hazards: [],
+    pendingStrikes: [],
+    trailTimer: 0,
+    ash: 0,
+    kills: 0,
+    pendingEvents: [],
+  };
+  state.pendingEvents = startRoom(state, 1);
+  return state;
+}
+
+/**
+ * Người chơi mất ánh sáng. Đang lướt hoặc vừa bị đánh thì miễn.
+ * @param {object} state
+ */
+function makeHurtPlayer(state) {
+  return function hurtPlayer(amount, source, events) {
+    const p = state.player;
+    if (p.dash.time > 0 || p.invulnerable > 0) return;
+    damageLight(state.light, amount);
+    p.invulnerable = state.data.player.invulnerableAfterHit;
+    events.push({ type: 'playerHit', damage: amount, source, pos: { ...p.pos } });
   };
 }
 
@@ -28,33 +67,95 @@ export function createGame(data) {
  * @param {ReturnType<typeof createGame>} state
  * @param {import('./input.js').InputState} input
  * @param {number} dt
- * @returns {Array<object>} Sự kiện của bước này, cho renderer và âm thanh phản ứng.
+ * @returns {Array<object>} Sự kiện của bước này, cho renderer, UI và âm thanh phản ứng.
  */
 export function stepGame(state, input, dt) {
-  if (state.status !== 'playing') return [];
+  // Sự kiện sinh ra ngoài stepGame (bắt đầu phòng) được trả về ở bước kế tiếp.
+  const events = state.pendingEvents.length ? state.pendingEvents.splice(0) : [];
+  if (state.status !== 'playing') return events;
   const { data } = state;
   state.time += dt;
+  const hurtPlayer = makeHurtPlayer(state);
 
-  const events = updatePlayer(state.player, input, dt, data.player, state.arena);
+  // 1. Người chơi.
+  events.push(...updatePlayer(state.player, input, dt, data.player, state.arena));
+  updateFireTrail(state, dt);
 
+  // 2. Đòn của người chơi.
+  for (const e of events.slice()) {
+    if (e.type === 'attack') resolveAttack(state, e, events);
+  }
   if (input.burst) {
     if (spendLight(state.light, data.light.burstCost)) {
-      events.push({
+      const burst = {
         type: 'lightBurst',
         pos: { ...state.player.pos },
         radius: data.light.burstRadius,
         damage: data.light.burstDamage,
-      });
+      };
+      events.push(burst);
+      resolveBurst(state, burst, events);
     } else {
       events.push({ type: 'lightBurstFailed' });
     }
   }
+  updatePendingStrikes(state, dt, events);
+  updateHazards(state, dt, events);
 
+  // 3. Quái và đạn.
+  updateEnemies(state, dt, hurtPlayer, events);
+  updateProjectiles(state, dt, hurtPlayer, events);
+
+  // 4. Dọn quái đã chết.
+  const alive = [];
+  for (const e of state.enemies) {
+    if (!e.dead) {
+      alive.push(e);
+      continue;
+    }
+    if (e.exploded) continue; // tự nổ: không rơi tro
+    state.kills++;
+    state.ash += data.enemies[e.type].ashDrop;
+    if (data.light.restorePerKill > 0) restoreLight(state.light, data.light.restorePerKill);
+    events.push({ type: 'enemyKilled', id: e.id, enemyType: e.type, pos: { ...e.pos } });
+  }
+  state.enemies = alive;
+
+  // 5. Ánh sáng và thắng thua.
   state.lightRadius = lightRadius(state.light, data.light);
-
   if (isLightOut(state.light)) {
     state.status = 'lost';
     events.push({ type: 'lightOut' });
+    return events;
+  }
+  if (state.room && state.enemies.length === 0) {
+    state.projectiles = state.projectiles.filter((p) => p.owner === 'player');
+    if (state.room.index >= data.rooms.roomsPerRun) {
+      state.status = 'won';
+      events.push({ type: 'runWon', ash: state.ash });
+    } else {
+      state.status = 'choosing';
+      events.push({ type: 'roomCleared', index: state.room.index });
+    }
   }
   return events;
+}
+
+/**
+ * Người chơi chọn xong nâng cấp: áp nâng cấp rồi sang phòng kế.
+ * Gọi khi state.status === 'choosing'.
+ * @param {object} state
+ * @param {import('../upgrades/upgrades.js').Upgrade} upgrade
+ */
+export function chooseUpgrade(state, upgrade) {
+  if (state.status !== 'choosing') return;
+  state.data = applyUpgrade(state.data, upgrade);
+  // Lồng Đèn Dày tăng giới hạn ánh sáng: nâng cả max hiện hành, giữ nguyên lượng đang có.
+  state.light.max = state.data.light.max;
+  state.player.radius = state.data.player.radius;
+  state.status = 'playing';
+  state.pendingEvents.push(
+    { type: 'upgradeChosen', id: upgrade.id },
+    ...startRoom(state, state.room.index + 1),
+  );
 }

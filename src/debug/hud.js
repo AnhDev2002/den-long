@@ -25,11 +25,13 @@ export function createDebugHud(el) {
   function draw(state, info) {
     const pct = Math.round((state.light.value / state.light.max) * 100);
     el.innerHTML = `
+      <div>Phòng ${state.room ? state.room.index : '-'}/${state.data.rooms.roomsPerRun} · còn ${state.enemies.length} quái · tro ${state.ash}</div>
       <div>Ánh sáng ${Math.round(state.light.value)}/${state.light.max}</div>
       <div class="bar"><div style="width:${pct}%"></div></div>
       <div class="muted">${fps} fps · ${info.drawCalls} draw call · ${info.triangles} tam giác · bán kính ${state.lightRadius.toFixed(1)} m</div>
       <div class="muted">WASD đi · chuột trái đánh · chuột phải bùng sáng · Space lướt · K trừ sáng (thử) · R chơi lại</div>
       ${state.status === 'lost' ? '<div class="lost">Đèn đã tắt. Nhấn R để chơi lại.</div>' : ''}
+      ${state.status === 'won' ? `<div class="lost">Ngọn lửa gốc đã được thắp lại! Thu được ${state.ash} tro. Nhấn R để chơi lại.</div>` : ''}
     `;
   }
 }

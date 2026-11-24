@@ -268,7 +268,9 @@ export function createRenderer(canvas, initialState) {
     return { drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
   }
 
-  return { render, resize, handleEvents, groundPointFromNdc, info };
+  // scene và sharedUniforms: để hình tạm của quái (src/debug/placeholders.js) dùng chung vùng sáng đèn lồng
+  // cho tới khi Gemini làm model quái thật (T08). Xem docs/HANDOFF.md.
+  return { render, resize, handleEvents, groundPointFromNdc, info, scene, sharedUniforms };
 }
 
 /**

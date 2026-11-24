@@ -51,7 +51,7 @@ bàn phím, chuột ──> input.read() ──> stepGame(state, input, dt) ─�
 
 | Trường | Kiểu | Ý nghĩa |
 | --- | --- | --- |
-| `state.status` | `'playing' \| 'lost' \| 'won'` | Trạng thái lượt chơi |
+| `state.status` | `'playing' \| 'choosing' \| 'lost' \| 'won'` | Trạng thái lượt chơi. `choosing`: đang chọn nâng cấp, logic dừng |
 | `state.time` | số (giây) | Thời gian đã chơi trong lượt |
 | `state.arena` | `{minX, maxX, minZ, maxZ}` | Biên phòng hiện tại |
 | `state.player.pos`, `state.player.prevPos` | `{x, z}` | Vị trí bước này và bước trước (để nội suy) |
@@ -61,7 +61,13 @@ bàn phím, chuột ──> input.read() ──> stepGame(state, input, dt) ─�
 | `state.player.attack.time` | số (giây) | > 0 nghĩa là đang vung đòn |
 | `state.light.value`, `state.light.max` | số | Lượng ánh sáng (máu) |
 | `state.lightRadius` | số (mét) | **Bán kính vùng sáng. Shader đèn lồng đọc trường này.** 0 nghĩa là đèn tắt |
-| `state.enemies` | mảng | Quái trong phòng (T07 sẽ định nghĩa từng phần tử) |
+| `state.player.invulnerable` | số (giây) | > 0 nghĩa là đang miễn sát thương sau khi bị đánh (nên cho nhấp nháy) |
+| `state.room` | `{index, total, isBoss}` | Phòng hiện tại, đếm từ 1 |
+| `state.enemies[]` | `{id, type, pos, prevPos, facing, hp, maxHp, radius, spawnTime, hitTime, fuse}` | Quái còn sống. `spawnTime` > 0: đang hiện hình (0,6 giây). `hitTime` > 0: vừa trúng đòn. `fuse` ≥ 0: Bóng Nổ đã châm ngòi |
+| `state.projectiles[]` | `{id, owner, pos, prevPos, radius}` | Đạn. `owner` là `'enemy'` (đạn bóng) hoặc `'player'` (tia lửa của Ngọn Lửa Xuyên) |
+| `state.hazards[]` | `{id, kind, pos, radius, time, duration}` | Ô lửa của Lướt Cháy. `time` giảm dần về 0 |
+| `state.ash`, `state.kills` | số | Tro thu được và số quái đã giết trong lượt |
+| `state.seed` | số | Hạt giống ngẫu nhiên của lượt |
 | `state.data` | object | Dữ liệu đã nạp từ `data/*.json` |
 
 ## 6. Sự kiện (`stepGame` trả về mảng)
@@ -73,6 +79,19 @@ bàn phím, chuột ──> input.read() ──> stepGame(state, input, dt) ─�
 | `lightBurst` | `pos`, `radius`, `damage` | Dùng chiêu bùng sáng thành công |
 | `lightBurstFailed` | | Không đủ sáng để bùng |
 | `lightOut` | | Hết sáng, thua |
+| `playerHit` | `damage`, `source`, `pos` | Người chơi mất ánh sáng. `source`: loại quái, `'projectile'` hoặc `'explosion'` |
+| `enemyAttack` | `id`, `pos`, `facing` | Quái cận chiến vung đòn |
+| `enemyDamaged` | `id`, `pos`, `damage` | Quái trúng đòn |
+| `enemyKilled` | `id`, `enemyType`, `pos` | Quái chết (không tính Bóng Nổ tự nổ) |
+| `projectileFired` | `owner`, `pos` | Có đạn mới |
+| `fuseStarted` | `id`, `pos` | Bóng Nổ châm ngòi |
+| `explosion` | `id`, `pos`, `radius` | Bóng Nổ nổ |
+| `roomStarted` | `index`, `isBoss`, `enemyCount` | Bắt đầu phòng mới |
+| `roomCleared` | `index` | Dọn xong phòng, `main.js` mở màn chọn nâng cấp |
+| `upgradeChosen` | `id` | Đã chọn nâng cấp |
+| `runWon` | `ash` | Dọn xong phòng cuối |
+
+Sự kiện `attack` có thêm `followUp: true` khi là nhát thứ hai của Đèn Kép.
 
 Thêm sự kiện mới thì thêm dòng vào bảng này cùng lúc với code.
 
