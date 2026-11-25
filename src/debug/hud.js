@@ -27,11 +27,23 @@ export function createDebugHud(el) {
     el.innerHTML = `
       <div>Phòng ${state.room ? state.room.index : '-'}/${state.data.rooms.roomsPerRun} · còn ${state.enemies.length} quái · tro ${state.ash}</div>
       <div>Ánh sáng ${Math.round(state.light.value)}/${state.light.max}</div>
+      ${bossLine(state)}
       <div class="bar"><div style="width:${pct}%"></div></div>
       <div class="muted">${fps} fps · ${info.drawCalls} draw call · ${info.triangles} tam giác · bán kính ${state.lightRadius.toFixed(1)} m</div>
-      <div class="muted">WASD đi · chuột trái đánh · chuột phải bùng sáng · Space lướt · K trừ sáng (thử) · R chơi lại</div>
+      <div class="muted">WASD đi · chuột trái đánh · chuột phải bùng sáng · Space lướt · K trừ sáng · B tới phòng boss · R chơi lại</div>
       ${state.status === 'lost' ? '<div class="lost">Đèn đã tắt. Nhấn R để chơi lại.</div>' : ''}
       ${state.status === 'won' ? `<div class="lost">Ngọn lửa gốc đã được thắp lại! Thu được ${state.ash} tro. Nhấn R để chơi lại.</div>` : ''}
     `;
   }
 }
+
+function bossLine(state) {
+  const boss = state.enemies.find((e) => e.type === 'boss');
+  if (!boss) return '';
+  const pct = Math.max(0, Math.round((boss.hp / boss.maxHp) * 100));
+  const phase = boss.phase === 'exposed'
+    ? `LỘ ĐIỂM YẾU (${Math.ceil(boss.exposedTime)} giây)`
+    : 'được cột che chắn: phá hết cột';
+  return `<div style="color:#c9a8ff">${boss.enraged ? 'Người Nuốt Đèn nổi giận' : 'Người Nuốt Đèn'}: ${pct}% · ${phase}</div>`;
+}
+

@@ -9,7 +9,7 @@ import roomsData from '../data/rooms.json';
 import { LOGIC_STEP } from './core/constants.js';
 import { createLoop } from './core/loop.js';
 import { createInput } from './core/input.js';
-import { createGame, stepGame, chooseUpgrade } from './core/game.js';
+import { createGame, stepGame, chooseUpgrade, jumpToRoom } from './core/game.js';
 import { damageLight } from './systems/light/light.js';
 import { availableUpgrades, rollChoices } from './upgrades/upgrades.js';
 import { createRenderer } from './render/renderer.js';
@@ -86,6 +86,11 @@ const loop = createLoop({
 window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyK' && state.status === 'playing') damageLight(state.light, 10);
   if (e.code === 'KeyR') restart();
+  if (e.code === 'KeyB' && state.status !== 'lost') {
+    if (closePicker) closePicker();
+    closePicker = null;
+    jumpToRoom(state, state.data.rooms.bossRoom);
+  }
 });
 
 window.addEventListener('resize', renderer.resize);

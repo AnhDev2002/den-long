@@ -33,7 +33,7 @@ Bạn là người giữ đèn cuối cùng, đi xuống một thành phố ng�
 | Bóng Bò | Cận chiến | Đông, lao thẳng vào người chơi |
 | Bóng Phun | Tầm xa | Giữ khoảng cách khoảng 6 m, bắn đạn bóng |
 | Bóng Nổ | Tự sát | Lao tới, nổ sau 0,8 giây, trừ nhiều ánh sáng |
-| Người Nuốt Đèn (boss) | Boss | Hút ánh sáng liên tục; phá 4 cột bóng tối để lộ điểm yếu |
+| Người Nuốt Đèn (boss) | Boss | Đứng gần bị hút ánh sáng; được 4 Cột Bóng Tối che chắn, phá hết cột thì lộ điểm yếu 7 giây; đập đất có báo trước; dưới nửa máu bắn vòng đạn |
 
 ## Nâng cấp
 

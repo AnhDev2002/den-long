@@ -38,16 +38,35 @@
   },
   "boss": {
     "name": "Người Nuốt Đèn",
-    "role": "Boss phòng 5: hút ánh sáng, phải phá cột bóng tối để lộ điểm yếu",
+    "role": "Boss phòng 5: hút ánh sáng khi đứng gần, được 4 Cột Bóng Tối che chắn; phá hết cột để lộ điểm yếu",
     "hp": 400,
     "radius": 1.4,
     "speed": 1.8,
     "lightDamage": 15,
-    "drainPerSecond": 4,
+    "drainPerSecond": 3,
     "pillarCount": 4,
-    "pillarHp": 40,
     "ashDrop": 25,
-    "attackRange": 1.4,
-    "attackCooldown": 1.4
+    "drainRadius": 4.5,
+    "knockbackResist": 0.9,
+    "slamRadius": 2.6,
+    "slamWindup": 0.8,
+    "slamCooldown": 2.2,
+    "exposedTime": 7,
+    "exposedDamageMultiplier": 1.5,
+    "summonCount": 2,
+    "enrageHpFraction": 0.5,
+    "volleyCount": 8,
+    "volleySpeed": 6,
+    "volleyDamage": 6,
+    "volleyCooldown": 3.5
+  },
+  "pillar": {
+    "name": "Cột Bóng Tối",
+    "role": "Che chắn cho boss; phá hết cột thì boss lộ điểm yếu",
+    "hp": 40,
+    "radius": 0.6,
+    "speed": 0,
+    "lightDamage": 0,
+    "ashDrop": 1
   }
 }
