@@ -12,9 +12,18 @@ uniform float uOutlineWidth;
 
 varying float vCamDist;
 
+#include <skinning_pars_vertex>
+
 void main() {
-  // Đẩy đỉnh ra ngoài theo pháp tuyến đã làm mượt để góc tường vuông không bị tách hở.
-  vec3 extrudedPos = position + normalize(aSmoothNormal) * uOutlineWidth;
+  vec3 objectNormal = normalize(aSmoothNormal);
+  #include <skinbase_vertex>
+  #include <skinnormal_vertex>
+
+  vec3 transformed = vec3(position);
+  #include <skinning_vertex>
+
+  // Đẩy đỉnh ra ngoài theo pháp tuyến đã làm mượt để góc tường vuông và khớp xương không bị tách hở.
+  vec3 extrudedPos = transformed + normalize(objectNormal) * uOutlineWidth;
   vec4 worldPos = modelMatrix * vec4(extrudedPos, 1.0);
   vec4 mvPos = viewMatrix * worldPos;
   vCamDist = -mvPos.z;
@@ -113,13 +122,21 @@ export function buildSmoothNormalGeometry(sourceGeometry) {
 }
 
 /**
- * Tạo mesh viền outline gắn làm con của mesh gốc (tự đồng bộ vị trí, góc xoay, co giãn).
+ * Tạo mesh viền outline gắn làm con của mesh gốc (hỗ trợ cả Mesh thường và SkinnedMesh có xương).
  * @param {THREE.Mesh} sourceMesh
  * @param {THREE.ShaderMaterial} outlineMaterial
  */
 export function attachOutline(sourceMesh, outlineMaterial) {
   const outlineGeom = buildSmoothNormalGeometry(sourceMesh.geometry);
-  const outlineMesh = new THREE.Mesh(outlineGeom, outlineMaterial);
+  let outlineMesh;
+  if (sourceMesh.isSkinnedMesh) {
+    outlineMesh = new THREE.SkinnedMesh(outlineGeom, outlineMaterial);
+    outlineMesh.bindMode = sourceMesh.bindMode;
+    outlineMesh.bind(sourceMesh.skeleton, sourceMesh.bindMatrix);
+    outlineMesh.frustumCulled = false;
+  } else {
+    outlineMesh = new THREE.Mesh(outlineGeom, outlineMaterial);
+  }
   outlineMesh.renderOrder = -1;
   sourceMesh.add(outlineMesh);
   return outlineMesh;

@@ -26,10 +26,19 @@ varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
 varying float vCamDist;
 
+#include <skinning_pars_vertex>
+
 void main() {
-  vec4 worldPos = modelMatrix * vec4(position, 1.0);
+  vec3 objectNormal = vec3(normal);
+  #include <skinbase_vertex>
+  #include <skinnormal_vertex>
+
+  vec3 transformed = vec3(position);
+  #include <skinning_vertex>
+
+  vec4 worldPos = modelMatrix * vec4(transformed, 1.0);
   vWorldPos = worldPos.xyz;
-  vWorldNormal = normalize(mat3(modelMatrix) * normal);
+  vWorldNormal = normalize(mat3(modelMatrix) * objectNormal);
 
   vec4 mvPos = viewMatrix * worldPos;
   vCamDist = -mvPos.z;

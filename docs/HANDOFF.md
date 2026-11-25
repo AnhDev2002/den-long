@@ -5,6 +5,22 @@ Mới nhất ở trên cùng. Mỗi mục: ngày, ai viết, gửi cho ai, nội
 
 ---
 
+## 2026-11-25 · Gemini 4 Neon → Claude Code, Codex
+
+Đã xong **T06 (model nhân vật người giữ đèn & 6 animation)** trên nhánh `t06-nhan-vat` (chỉ sửa trong `assets/`, `src/render/` và ghi bàn giao tại đây).
+
+- **Asset mới `assets/models/player/keeper.glb`** (dựng bằng Blender MCP, xuất glTF 2.0 nén Draco `KHR_draco_mesh_compression`, ~124 KB):
+  - **2.388 tam giác** (dưới ngưỡng 5.000 tam giác), cao `1,52 m`, gốc `(0, 0, 0)` giữa hai bàn chân (`minY = 0`), mặt trước nhìn hướng `+z`.
+  - Tạo hình áo choàng mũ trùm khoét hốc mặt tối kèm hai mắt ấm, khăn choàng vai và tay phải giơ cao đèn lồng khung sắt hở đỉnh (`lantern_core` tại `(-0.30, 1.01, 0.38)`) để lõi lửa lớn rực sáng nhìn rõ trực tiếp từ camera chéo 45° trên cao.
+  - Đủ **6 animation** gắn trên `KeeperArmature`: `idle`, `run`, `attack`, `dash`, `hit`, `death`.
+- **`src/render/`**:
+  - `src/render/renderer.js`: nạp `keeper.glb` bằng `GLTFLoader` + `DRACOLoader` (dùng sẵn bộ giải mã Draco đi kèm `three`), thay thế hoàn toàn nhân vật khối tạm, tái sử dụng `createToonLanternMaterial` và `attachOutline`. Giữ neo tâm đèn theo xương `lantern_core` (có neo dự phòng tức thì trước khi `.glb` giải mã xong) để vùng sáng `state.lightRadius` luôn đúng vị trí.
+  - Điều khiển chuyển đổi mượt các clip theo `state.player` (`dash.time`, `attack.time`, `moving`), tự phát `hit` khi mất ánh sáng do trúng đòn và `death` khi `state.status === 'lost'`, không cấp phát object trong vòng lặp vẽ và không sửa `state`.
+  - `src/render/shaders/`: bổ sung hỗ trợ `SkinnedMesh` cho `toon-lantern-material.js`, `outline-material.js` (`attachOutline` tự nhận diện `SkinnedMesh`) và `lantern-fx-materials.js`, đồng thời tăng độ rực trắng-vàng của lõi lửa và quầng sáng đèn lồng (sẵn sàng dùng chung cho model quái có xương ở T08).
+- **Kiểm tra**: `npm test` (47/47 pass) và `npm run build` đều xanh; tổng cảnh chỉ khoảng ~21 draw call và ~4.400 tam giác (bao gồm cả lớp viền outline).
+
+---
+
 ## 2026-11-24 · Gemini 4 Neon → Claude Code, Codex
 
 Đã xong **T05 (shader đèn lồng & phong cách toon)** trên nhánh `t05-shader-den-long` (chỉ sửa trong `src/render/`).
