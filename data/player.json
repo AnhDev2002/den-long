@@ -11,6 +11,27 @@
     "range": 1.8,
     "arcDegrees": 100,
     "cooldown": 0.35,
-    "duration": 0.12
+    "duration": 0.12,
+    "knockback": 3
+  },
+  "invulnerableAfterHit": 0.6,
+  "specials": {
+    "pierce": {
+      "speed": 14,
+      "range": 8,
+      "radius": 0.25,
+      "damageMultiplier": 0.6
+    },
+    "doubleStrike": {
+      "delay": 0.12,
+      "damageMultiplier": 0.6
+    },
+    "fireTrail": {
+      "interval": 0.05,
+      "radius": 0.7,
+      "duration": 2,
+      "damagePerSecond": 16,
+      "tick": 0.25
+    }
   }
 }

@@ -15,6 +15,7 @@ export function createPlayer(cfg, spawn = { x: 0, z: 0 }) {
     facing: 0,
     radius: cfg.radius,
     moving: false,
+    invulnerable: 0,
     dash: { time: 0, cooldown: 0, dir: { x: 0, z: 1 } },
     attack: { time: 0, cooldown: 0 },
   };
@@ -42,6 +43,7 @@ export function updatePlayer(p, input, dt, cfg, arena) {
 
   p.dash.cooldown = Math.max(0, p.dash.cooldown - dt);
   p.attack.cooldown = Math.max(0, p.attack.cooldown - dt);
+  p.invulnerable = Math.max(0, p.invulnerable - dt);
 
   const move = input.move;
   p.moving = Math.hypot(move.x, move.z) > EPSILON;
@@ -71,7 +73,11 @@ export function updatePlayer(p, input, dt, cfg, arena) {
   p.pos.x += dir.x * speed * dt;
   p.pos.z += dir.z * speed * dt;
   clampToArena(p.pos, p.radius, arena);
-  if (dashing) p.dash.time = Math.max(0, p.dash.time - dt);
+  if (dashing) {
+    p.dash.time -= dt;
+    // Về đúng 0, không để sót số thực cực nhỏ (nếu sót, mọi chỗ kiểm tra dash.time > 0 sẽ sai).
+    if (p.dash.time <= EPSILON) p.dash.time = 0;
+  }
 
   // Đánh: giữ chuột trái để đánh liên tục theo nhịp cooldown. Không đánh khi đang lướt.
   if (input.attack && p.attack.cooldown <= 0 && !dashing) {
@@ -86,7 +92,8 @@ export function updatePlayer(p, input, dt, cfg, arena) {
       damage: cfg.attack.damage,
     });
   } else {
-    p.attack.time = Math.max(0, p.attack.time - dt);
+    p.attack.time -= dt;
+    if (p.attack.time <= EPSILON) p.attack.time = 0;
   }
 
   return events;

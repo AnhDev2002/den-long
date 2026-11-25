@@ -76,3 +76,11 @@ test('prevPos lưu vị trí bước trước để renderer nội suy', () => {
   assert.equal(p.prevPos.x, 0);
   assert.ok(p.pos.x > 0);
 });
+
+test('lướt xong thì dash.time về đúng 0 (không còn bất tử)', () => {
+  const p = createPlayer(cfg);
+  updatePlayer(p, input({ dash: true, move: { x: 1, z: 0 } }), DT, cfg, arena);
+  run(p, input(), 0.5);
+  assert.equal(p.dash.time, 0);
+  assert.equal(p.attack.time, 0);
+});

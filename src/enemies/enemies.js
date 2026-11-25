@@ -1,0 +1,208 @@
+// Quái: tạo, AI từng loại, nhận sát thương.
+// Không import three, không đụng DOM. Renderer đọc state.enemies (xem CONVENTIONS.md mục 5).
+
+import { facingFromVector } from '../systems/combat/combat.js';
+import { clampToArena } from '../player/player.js';
+
+/** Thời gian quái "hiện hình" sau khi sinh ra: chưa di chuyển, chưa đánh, chưa bị đánh. */
+export const SPAWN_TIME = 0.6;
+/** Độ hãm lực đẩy lùi (càng lớn càng dừng nhanh). */
+const KNOCKBACK_DAMPING = 8;
+/** Thời gian nháy trắng khi trúng đòn (cho renderer). */
+const HIT_FLASH_TIME = 0.12;
+
+let nextId = 1;
+
+/**
+ * @param {string} type 'crawler' | 'spitter' | 'bomber' | 'boss'
+ * @param {object} cfg data.enemies[type]
+ * @param {{x: number, z: number}} pos
+ * @param {() => number} rng
+ */
+export function createEnemy(type, cfg, pos, rng) {
+  return {
+    id: nextId++,
+    type,
+    pos: { x: pos.x, z: pos.z },
+    prevPos: { x: pos.x, z: pos.z },
+    knock: { x: 0, z: 0 },
+    facing: 0,
+    hp: cfg.hp,
+    maxHp: cfg.hp,
+    radius: cfg.radius,
+    spawnTime: SPAWN_TIME,
+    hitTime: 0,
+    // Hồi chiêu ban đầu ngẫu nhiên để quái không đánh cùng một nhịp.
+    cooldown: 0.4 + rng() * (cfg.attackCooldown ?? cfg.fireCooldown ?? 1),
+    strafe: rng() < 0.5 ? -1 : 1,
+    fuse: -1, // Bóng Nổ: < 0 là chưa châm ngòi
+    dead: false,
+    exploded: false,
+  };
+}
+
+/** Khoảng cách giữa mép hai hình tròn. */
+function gap(a, ra, b, rb) {
+  return Math.hypot(a.x - b.x, a.z - b.z) - ra - rb;
+}
+
+/**
+ * Gây sát thương cho quái. Quái đang hiện hình thì miễn sát thương.
+ * @returns {boolean} true nếu đòn này giết quái.
+ */
+export function damageEnemy(enemy, amount, events, knock = null) {
+  if (enemy.dead || enemy.spawnTime > 0) return false;
+  enemy.hp -= amount;
+  enemy.hitTime = HIT_FLASH_TIME;
+  if (knock) {
+    enemy.knock.x += knock.x;
+    enemy.knock.z += knock.z;
+  }
+  events.push({ type: 'enemyDamaged', id: enemy.id, pos: { ...enemy.pos }, damage: amount });
+  if (enemy.hp <= 0) {
+    enemy.dead = true;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Chạy AI của mọi quái một bước.
+ * @param {object} state
+ * @param {number} dt
+ * @param {(amount: number, source: string, events: object[]) => void} hurtPlayer
+ * @param {object[]} events
+ */
+export function updateEnemies(state, dt, hurtPlayer, events) {
+  const player = state.player;
+  for (const e of state.enemies) {
+    e.prevPos.x = e.pos.x;
+    e.prevPos.z = e.pos.z;
+    if (e.dead) continue;
+    e.hitTime = Math.max(0, e.hitTime - dt);
+    if (e.spawnTime > 0) {
+      e.spawnTime = Math.max(0, e.spawnTime - dt);
+      continue;
+    }
+    e.cooldown = Math.max(0, e.cooldown - dt);
+
+    const cfg = state.data.enemies[e.type];
+    const dx = player.pos.x - e.pos.x;
+    const dz = player.pos.z - e.pos.z;
+    const dist = Math.hypot(dx, dz) || 1e-6;
+    const toPlayer = { x: dx / dist, z: dz / dist };
+    const edgeGap = gap(e.pos, e.radius, player.pos, player.radius);
+    e.facing = facingFromVector(toPlayer);
+
+    let move = { x: 0, z: 0 };
+    let speed = cfg.speed;
+
+    if (e.type === 'spitter') {
+      // Giữ khoảng cách, đi vòng sang ngang, bắn khi hồi chiêu xong.
+      const pref = cfg.preferredDistance;
+      const radial = dist > pref + 1 ? 1 : dist < pref - 1 ? -1 : 0;
+      move = {
+        x: toPlayer.x * radial + -toPlayer.z * e.strafe * 0.6,
+        z: toPlayer.z * radial + toPlayer.x * e.strafe * 0.6,
+      };
+      if (e.cooldown <= 0 && dist <= cfg.projectileRange) {
+        e.cooldown = cfg.fireCooldown;
+        const spawn = {
+          x: e.pos.x + toPlayer.x * (e.radius + cfg.projectileRadius),
+          z: e.pos.z + toPlayer.z * (e.radius + cfg.projectileRadius),
+        };
+        state.projectiles.push({
+          id: nextId++,
+          owner: 'enemy',
+          pos: spawn,
+          prevPos: { ...spawn },
+          vel: { x: toPlayer.x * cfg.projectileSpeed, z: toPlayer.z * cfg.projectileSpeed },
+          radius: cfg.projectileRadius,
+          damage: cfg.lightDamage,
+          life: cfg.projectileRange / cfg.projectileSpeed,
+          hitIds: [],
+        });
+        events.push({ type: 'projectileFired', id: e.id, owner: 'enemy', pos: { ...spawn } });
+      }
+    } else if (e.type === 'bomber') {
+      if (e.fuse < 0) {
+        move = toPlayer;
+        if (edgeGap <= cfg.triggerDistance) {
+          e.fuse = cfg.fuseTime;
+          events.push({ type: 'fuseStarted', id: e.id, pos: { ...e.pos } });
+        }
+      } else {
+        speed = 0;
+        e.fuse -= dt;
+        if (e.fuse <= 0) {
+          e.dead = true;
+          e.exploded = true;
+          events.push({ type: 'explosion', id: e.id, pos: { ...e.pos }, radius: cfg.explosionRadius });
+          if (Math.hypot(dx, dz) <= cfg.explosionRadius + player.radius) {
+            hurtPlayer(cfg.lightDamage, 'explosion', events);
+          }
+          continue;
+        }
+      }
+    } else {
+      // Bóng Bò, và boss tạm thời (T14 sẽ thay hành vi boss).
+      const reach = cfg.attackRange;
+      if (edgeGap > reach * 0.5) move = toPlayer;
+      if (edgeGap <= reach && e.cooldown <= 0) {
+        e.cooldown = cfg.attackCooldown;
+        events.push({ type: 'enemyAttack', id: e.id, pos: { ...e.pos }, facing: e.facing });
+        hurtPlayer(cfg.lightDamage, e.type, events);
+      }
+    }
+
+    // Lực đẩy lùi tắt dần.
+    const damp = Math.exp(-KNOCKBACK_DAMPING * dt);
+    e.knock.x *= damp;
+    e.knock.z *= damp;
+
+    const len = Math.hypot(move.x, move.z);
+    if (len > 1e-6) {
+      move.x /= len;
+      move.z /= len;
+    }
+    e.pos.x += (move.x * speed + e.knock.x) * dt;
+    e.pos.z += (move.z * speed + e.knock.z) * dt;
+  }
+
+  separate(state);
+  for (const e of state.enemies) if (!e.dead) clampToArena(e.pos, e.radius, state.arena);
+}
+
+/** Đẩy quái ra khỏi nhau và khỏi người chơi để không chồng lên nhau. */
+function separate(state) {
+  const list = state.enemies.filter((e) => !e.dead);
+  for (let i = 0; i < list.length; i++) {
+    const a = list[i];
+    for (let j = i + 1; j < list.length; j++) {
+      const b = list[j];
+      const dx = b.pos.x - a.pos.x;
+      const dz = b.pos.z - a.pos.z;
+      const d = Math.hypot(dx, dz);
+      const overlap = a.radius + b.radius - d;
+      if (overlap > 0) {
+        const nx = d > 1e-6 ? dx / d : 1;
+        const nz = d > 1e-6 ? dz / d : 0;
+        a.pos.x -= nx * overlap * 0.5;
+        a.pos.z -= nz * overlap * 0.5;
+        b.pos.x += nx * overlap * 0.5;
+        b.pos.z += nz * overlap * 0.5;
+      }
+    }
+    const p = state.player;
+    const dx = a.pos.x - p.pos.x;
+    const dz = a.pos.z - p.pos.z;
+    const d = Math.hypot(dx, dz);
+    const overlap = a.radius + p.radius - d;
+    if (overlap > 0) {
+      const nx = d > 1e-6 ? dx / d : 1;
+      const nz = d > 1e-6 ? dz / d : 0;
+      a.pos.x += nx * overlap;
+      a.pos.z += nz * overlap;
+    }
+  }
+}

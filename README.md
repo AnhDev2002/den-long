@@ -32,4 +32,8 @@ Phím thử khi phát triển: **K** trừ 10 ánh sáng, **R** chơi lại.
 | T01 | Khung dự án, game loop, quy ước | Xong |
 | T02 | Tài liệu thiết kế, file chỉ số | Xong |
 | T03 | Điều khiển nhân vật | Xong bản đầu (di chuyển, ngắm, lướt, đánh, va chạm tường) |
-| T04 | Ánh sáng = máu | Đang làm: đã có lượng sáng, bán kính, bùng sáng, thua khi hết sáng |
+| T04 | Ánh sáng = máu | Xong |
+| T05 | Shader đèn lồng, toon, viền (Gemini) | Xong |
+| T07 | AI 3 loại quái | Xong |
+| T09 | Tạo phòng | Đang làm: đã sinh quái theo phòng và chuyển 5 phòng, chưa có bố cục phòng khác nhau |
+| T11 | Nâng cấp và màn chọn thẻ (Codex) | Xong, đã nối vào game |

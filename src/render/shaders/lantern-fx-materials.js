@@ -6,14 +6,31 @@ import { bindSharedUniforms } from './lantern-uniforms.js';
 const FLAME_SHARED_KEYS = ['uTime', 'uFlicker', 'uLightRadius', 'uLightColor'];
 
 const FLAME_VERTEX = /* glsl */ `
+uniform float uTime;
+
 varying vec3 vLocalPos;
 varying vec3 vNormalDir;
 varying vec3 vViewDir;
 
+#include <skinning_pars_vertex>
+
 void main() {
   vLocalPos = position;
-  vec4 worldPos = modelMatrix * vec4(position, 1.0);
-  vNormalDir = normalize(mat3(modelMatrix) * normal);
+
+  vec3 objectNormal = vec3(normal);
+  #include <skinbase_vertex>
+  #include <skinnormal_vertex>
+
+  vec3 transformed = vec3(position);
+  #include <skinning_vertex>
+
+  vec4 worldPos = modelMatrix * vec4(transformed, 1.0);
+  // Dao động ngọn lửa liếm nhẹ theo chiều gió để nhìn sống động từ camera chéo trên cao.
+  float lick = sin(uTime * 14.0 + worldPos.y * 16.0) * 0.012;
+  worldPos.x += lick;
+  worldPos.z += cos(uTime * 11.5 + worldPos.y * 14.0) * 0.010;
+
+  vNormalDir = normalize(mat3(modelMatrix) * objectNormal);
   vViewDir = normalize(cameraPosition - worldPos.xyz);
   gl_Position = projectionMatrix * viewMatrix * worldPos;
 }
@@ -32,16 +49,18 @@ varying vec3 vViewDir;
 void main() {
   float alive = smoothstep(0.0, 0.35, uLightRadius);
   float viewDot = clamp(dot(normalize(vNormalDir), normalize(vViewDir)), 0.0, 1.0);
-  float heightGrad = clamp(vLocalPos.y * 4.0 + 0.5, 0.0, 1.0);
+  float heightGrad = clamp((vLocalPos.y - 0.90) * 3.0, 0.0, 1.0);
 
-  // Tâm trắng vàng nóng rực, viền ngoài chuyển sang cam lửa.
-  vec3 hotCore = vec3(1.0, 0.94, 0.72);
-  vec3 warmEdge = uLightColor * 1.15;
-  vec3 emberDead = vec3(0.008, 0.004, 0.006);
+  // Tâm trắng vàng nóng rực nổi bật hẳn trên nền hầm tối, viền chuyển cam hổ phách rực lửa.
+  vec3 whiteHot = vec3(1.0, 0.98, 0.86);
+  vec3 goldenMid = vec3(1.0, 0.78, 0.28);
+  vec3 warmEdge = uLightColor * 1.35;
+  vec3 emberDead = vec3(0.012, 0.006, 0.008);
 
-  float pulse = 0.92 + 0.08 * sin(uTime * 17.0 + vLocalPos.y * 12.0);
-  vec3 flameCol = mix(warmEdge, hotCore, pow(viewDot, 1.35) * 0.75 + heightGrad * 0.25);
-  flameCol *= (1.45 * uFlicker * pulse);
+  float pulse = 0.93 + 0.07 * sin(uTime * 18.0 + vLocalPos.y * 14.0);
+  vec3 flameCol = mix(warmEdge, goldenMid, smoothstep(0.08, 0.55, viewDot));
+  flameCol = mix(flameCol, whiteHot, pow(viewDot, 1.2) * 0.82 + (1.0 - heightGrad) * 0.18);
+  flameCol *= (2.35 * uFlicker * pulse);
 
   vec3 color = mix(emberDead, flameCol, alive);
   gl_FragColor = vec4(color, 1.0);
@@ -85,10 +104,10 @@ varying vec2 vUv;
 void main() {
   float alive = smoothstep(0.0, 0.5, uLightRadius);
   float d = length(vUv * 2.0 - 1.0);
-  float glow = pow(clamp(1.0 - d, 0.0, 1.0), 2.6);
-  float core = pow(clamp(1.0 - d * 1.7, 0.0, 1.0), 2.2) * 0.65;
-  float alpha = (glow * 0.42 + core) * alive * uFlicker;
-  vec3 col = mix(uLightColor, vec3(1.0, 0.9, 0.65), core);
+  float glow = pow(clamp(1.0 - d, 0.0, 1.0), 2.3);
+  float core = pow(clamp(1.0 - d * 2.1, 0.0, 1.0), 1.9) * 0.92;
+  float alpha = (glow * 0.54 + core) * alive * uFlicker;
+  vec3 col = mix(uLightColor * 1.15, vec3(1.0, 0.95, 0.76), clamp(core, 0.0, 1.0));
   gl_FragColor = vec4(col, alpha);
 }
 `;

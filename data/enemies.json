@@ -20,7 +20,9 @@
     "preferredDistance": 6,
     "projectileSpeed": 7,
     "fireCooldown": 1.8,
-    "ashDrop": 1
+    "ashDrop": 1,
+    "projectileRadius": 0.22,
+    "projectileRange": 12
   },
   "bomber": {
     "name": "Bóng Nổ",
@@ -31,7 +33,8 @@
     "lightDamage": 18,
     "fuseTime": 0.8,
     "explosionRadius": 2.2,
-    "ashDrop": 2
+    "ashDrop": 2,
+    "triggerDistance": 0.6
   },
   "boss": {
     "name": "Người Nuốt Đèn",
@@ -43,6 +46,8 @@
     "drainPerSecond": 4,
     "pillarCount": 4,
     "pillarHp": 40,
-    "ashDrop": 25
+    "ashDrop": 25,
+    "attackRange": 1.4,
+    "attackCooldown": 1.4
   }
 }

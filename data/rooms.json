@@ -7,11 +7,27 @@
   },
   "tileSize": 2,
   "enemiesPerRoom": {
-    "1": { "crawler": 4 },
-    "2": { "crawler": 4, "spitter": 2 },
-    "3": { "crawler": 3, "spitter": 2, "bomber": 2 },
-    "4": { "crawler": 5, "spitter": 3, "bomber": 3 },
-    "5": { "boss": 1 }
+    "1": {
+      "crawler": 4
+    },
+    "2": {
+      "crawler": 4,
+      "spitter": 2
+    },
+    "3": {
+      "crawler": 3,
+      "spitter": 2,
+      "bomber": 2
+    },
+    "4": {
+      "crawler": 5,
+      "spitter": 3,
+      "bomber": 3
+    },
+    "5": {
+      "boss": 1
+    }
   },
-  "upgradeChoices": 3
+  "upgradeChoices": 3,
+  "spawnMinDistance": 5
 }
