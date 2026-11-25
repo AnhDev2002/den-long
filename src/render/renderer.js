@@ -4,7 +4,7 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DRACOLoader, DRACO_GLTF_CONFIG } from 'three/addons/loaders/DRACOLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { CAMERA_OFFSET } from '../core/constants.js';
 import {
   PALETTE,
@@ -39,7 +39,7 @@ let sharedGltfLoader = null;
 function getGltfLoader() {
   if (!sharedGltfLoader) {
     const dracoLoader = new DRACOLoader();
-    dracoLoader.setDecoderPath(DRACO_GLTF_CONFIG);
+    dracoLoader.setDecoderPath(import.meta.env.BASE_URL + 'draco/');
     sharedGltfLoader = new GLTFLoader();
     sharedGltfLoader.setDRACOLoader(dracoLoader);
   }
