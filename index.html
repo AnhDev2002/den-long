@@ -4,23 +4,53 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Đèn Lồng Cuối Cùng</title>
-    <style>
-      html, body { margin: 0; height: 100%; background: #07060b; overflow: hidden; }
-      #game { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
-      /* HUD tạm (src/debug/hud.js). Codex sẽ thay bằng giao diện thật ở việc T12. */
-      #hud {
-        position: fixed; left: 16px; top: 16px; color: #f3e6cf;
-        font: 13px/1.5 system-ui, sans-serif; pointer-events: none; user-select: none;
-      }
-      #hud .bar { width: 220px; height: 10px; background: #2a2433; border-radius: 5px; overflow: hidden; }
-      #hud .bar > div { height: 100%; background: linear-gradient(90deg, #ff7a1a, #ffd27a); }
-      #hud .muted { color: #9a8fab; }
-      #hud .lost { color: #ff9a5c; font-size: 16px; font-weight: 600; }
-    </style>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/ui/game.css" />
   </head>
   <body>
-    <canvas id="game"></canvas>
-    <div id="hud"></div>
+    <canvas id="game" tabindex="-1" aria-label="Sàn đấu"></canvas>
+    <div id="hud" hidden>
+      <section id="light-panel" class="hud-panel">
+        <div class="meter-label"><strong>Ánh sáng</strong><span id="light-value"></span></div>
+        <progress id="light-bar" aria-label="Ánh sáng" max="100" value="100"></progress>
+      </section>
+      <section class="hud-panel room-panel" aria-label="Phòng hiện tại">
+        <strong id="room"></strong><span id="enemies"></span><span id="ash"></span>
+      </section>
+      <section id="boss-panel" class="hud-panel" hidden>
+        <div class="meter-label"><strong id="boss-name"></strong><span id="boss-health"></span></div>
+        <progress id="boss-bar" aria-label="Máu boss" max="100" value="100"></progress>
+        <div id="boss-status"></div>
+      </section>
+    </div>
+    <dialog id="screen" aria-labelledby="screen-title">
+      <div class="screen-layout">
+        <div class="lantern-art" aria-hidden="true">
+          <i class="halo"></i>
+          <div class="lantern"><i class="crown"></i><i class="glass"></i><i class="wick"></i><i class="foot"></i></div>
+        </div>
+        <div class="screen-content">
+          <h1 id="screen-title">Đèn Lồng Cuối Cùng</h1>
+          <dl id="results" hidden>
+            <div><dt>Phòng đã qua</dt><dd id="result-rooms"></dd></div>
+            <div><dt>Quái đã giết</dt><dd id="result-kills"></dd></div>
+            <div><dt>Tro thu được</dt><dd id="result-ash"></dd></div>
+            <div><dt>Thời gian chơi</dt><dd id="result-time"></dd></div>
+          </dl>
+          <div class="actions">
+            <button type="button" id="start">Bắt đầu</button>
+            <button type="button" id="resume" hidden>Tiếp tục</button>
+            <button type="button" id="restart" hidden>Chơi lại</button>
+          </div>
+        </div>
+      </div>
+      <ul id="controls" aria-label="Điều khiển">
+        <li><kbd>WASD / ↑↓←→</kbd> Di chuyển</li><li><kbd>Chuột trái</kbd> Đánh</li>
+        <li><kbd>Chuột phải</kbd> Bùng sáng</li><li><kbd>Space</kbd> Lướt</li><li><kbd>P</kbd> Tạm dừng</li>
+      </ul>
+    </dialog>
+    <div id="restore" role="status" hidden></div>
+    <div id="performance" hidden></div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

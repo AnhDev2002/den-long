@@ -14,7 +14,7 @@ import { damageLight } from './systems/light/light.js';
 import { availableUpgrades, rollChoices } from './upgrades/upgrades.js';
 import { createRenderer } from './render/renderer.js';
 import { showUpgradePicker } from './ui/upgrade-picker.js';
-import { createDebugHud } from './debug/hud.js';
+import { createGameUI } from './ui/game-ui.js';
 import { createPlaceholders } from './debug/placeholders.js';
 
 const data = {
@@ -31,7 +31,8 @@ let state = createGame(data);
 const renderer = createRenderer(canvas, state);
 const placeholders = createPlaceholders(renderer.scene, renderer.sharedUniforms);
 const input = createInput(canvas, { getAimPoint: (ndc) => renderer.groundPointFromNdc(ndc) });
-const hud = createDebugHud(document.getElementById('hud'));
+let session = 'menu';
+const ui = createGameUI({ onStart: resume, onResume: resume, onRestart: restart });
 
 let closePicker = null;
 let lastRender = performance.now();
@@ -42,6 +43,7 @@ function handleEvents(events) {
   for (const e of events) {
     if (e.type === 'roomCleared') openPicker();
   }
+  ui.handleEvents(events, state);
 }
 
 function openPicker() {
@@ -54,8 +56,17 @@ function openPicker() {
   const current = state;
   closePicker = showUpgradePicker(choices, (upgrade) => {
     closePicker = null;
-    if (state === current) chooseUpgrade(state, upgrade);
+    if (state === current) {
+      chooseUpgrade(state, upgrade);
+      resume();
+    }
   });
+}
+
+function resume() {
+  session = 'active';
+  input.clearEdges();
+  ui.play();
 }
 
 function restart() {
@@ -63,11 +74,15 @@ function restart() {
   closePicker = null;
   placeholders.clear();
   state = createGame(data);
+  session = 'active';
+  input.clearEdges();
+  ui.newRun();
 }
 
 const loop = createLoop({
   step: LOGIC_STEP,
   update(dt) {
+    if (session !== 'active' || state.status !== 'playing') return;
     const events = stepGame(state, input.read(), dt);
     input.clearEdges();
     handleEvents(events);
@@ -76,22 +91,41 @@ const loop = createLoop({
     const now = performance.now();
     const frameDt = Math.min(0.05, (now - lastRender) / 1000);
     lastRender = now;
-    placeholders.sync(state, alpha, frameDt);
-    renderer.render(state, alpha);
-    hud.update(state, renderer.info());
+    const blend = session === 'active' && state.status === 'playing' ? alpha : 1;
+    placeholders.sync(state, blend, frameDt);
+    renderer.render(state, blend);
+    ui.update(state);
+    ui.updateStats(now, renderer.info);
   },
 });
 
-// Phím chỉ dùng khi phát triển.
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'KeyK' && state.status === 'playing') damageLight(state.light, 10);
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.code === 'F3') {
+    e.preventDefault();
+    if (!e.repeat) ui.toggleStats();
+    return;
+  }
+  if (e.repeat || session === 'menu') return;
+  if (e.code === 'KeyP' && state.status === 'playing') {
+    if (session === 'paused') resume();
+    else {
+      session = 'paused';
+      ui.showScreen('paused', state);
+    }
+    return;
+  }
+  // Phím chỉ dùng khi phát triển.
   if (e.code === 'KeyR') restart();
+  if (session !== 'active') return;
+  if (e.code === 'KeyK' && state.status === 'playing') damageLight(state.light, 10);
   if (e.code === 'KeyB' && state.status !== 'lost') {
     if (closePicker) closePicker();
     closePicker = null;
     jumpToRoom(state, state.data.rooms.bossRoom);
+    resume();
   }
-});
+}, true);
 
 window.addEventListener('resize', renderer.resize);
 renderer.resize();
