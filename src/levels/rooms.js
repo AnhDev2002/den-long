@@ -2,6 +2,7 @@
 
 import { createEnemy } from '../enemies/enemies.js';
 import { randomRange } from '../core/rng.js';
+import { setupBoss } from '../enemies/boss.js';
 
 /** Khoảng cách tối thiểu từ mép phòng khi sinh quái (mét). */
 const SPAWN_MARGIN = 1.5;
@@ -54,7 +55,9 @@ export function startRoom(state, index) {
     for (let i = 0; i < count; i++) {
       const cfg = enemyData[type];
       const pos = pickSpawnPoint(state, cfg.radius, state.rng);
-      state.enemies.push(createEnemy(type, cfg, pos, state.rng));
+      const enemy = createEnemy(type, cfg, pos, state.rng);
+      state.enemies.push(enemy);
+      if (type === 'boss') setupBoss(state, enemy, state.rng);
     }
   }
   return [{ type: 'roomStarted', index, isBoss: state.room.isBoss, enemyCount: state.enemies.length }];

@@ -106,7 +106,17 @@ export function stepGame(state, input, dt) {
   updateEnemies(state, dt, hurtPlayer, events);
   updateProjectiles(state, dt, hurtPlayer, events);
 
-  // 4. Dọn quái đã chết.
+  // 4. Dọn quái đã chết. Boss chết thì cột và quái còn lại tan biến theo (không rơi tro).
+  if (state.enemies.some((e) => e.type === 'boss' && e.dead && !e.exploded)) {
+    for (const e of state.enemies) {
+      if (!e.dead) {
+        e.dead = true;
+        e.exploded = true;
+      }
+    }
+    state.projectiles = state.projectiles.filter((p) => p.owner === 'player');
+    events.push({ type: 'bossDefeated' });
+  }
   const alive = [];
   for (const e of state.enemies) {
     if (!e.dead) {
@@ -130,6 +140,12 @@ export function stepGame(state, input, dt) {
   }
   if (state.room && state.enemies.length === 0) {
     state.projectiles = state.projectiles.filter((p) => p.owner === 'player');
+    if (data.light.restoreOnRoomClear > 0) {
+      const before = state.light.value;
+      restoreLight(state.light, data.light.restoreOnRoomClear);
+      state.lightRadius = lightRadius(state.light, data.light);
+      events.push({ type: 'lightRestored', amount: state.light.value - before });
+    }
     if (state.room.index >= data.rooms.roomsPerRun) {
       state.status = 'won';
       events.push({ type: 'runWon', ash: state.ash });
@@ -159,3 +175,14 @@ export function chooseUpgrade(state, upgrade) {
     ...startRoom(state, state.room.index + 1),
   );
 }
+
+/**
+ * Chỉ dùng khi phát triển (phím B trong main.js): nhảy thẳng tới một phòng, ví dụ phòng boss.
+ * @param {object} state
+ * @param {number} index
+ */
+export function jumpToRoom(state, index) {
+  state.status = 'playing';
+  state.pendingEvents.push(...startRoom(state, index));
+}
+

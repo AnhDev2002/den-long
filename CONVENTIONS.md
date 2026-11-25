@@ -64,6 +64,8 @@ bàn phím, chuột ──> input.read() ──> stepGame(state, input, dt) ─�
 | `state.player.invulnerable` | số (giây) | > 0 nghĩa là đang miễn sát thương sau khi bị đánh (nên cho nhấp nháy) |
 | `state.room` | `{index, total, isBoss}` | Phòng hiện tại, đếm từ 1 |
 | `state.enemies[]` | `{id, type, pos, prevPos, facing, hp, maxHp, radius, spawnTime, hitTime, fuse}` | Quái còn sống. `spawnTime` > 0: đang hiện hình (0,6 giây). `hitTime` > 0: vừa trúng đòn. `fuse` ≥ 0: Bóng Nổ đã châm ngòi |
+| Boss (`type: 'boss'`) có thêm | `phase`, `shielded`, `exposedTime`, `windup`, `enraged`, `draining` | `phase`: `'shielded'` (còn cột, miễn sát thương) hoặc `'exposed'` (lộ điểm yếu, đứng choáng). `windup` > 0: đang gồng đập đất. `draining`: đang hút ánh sáng người chơi |
+| Cột (`type: 'pillar'`) | `ownerId` | Cột Bóng Tối của boss có id này. Cột đứng yên, không bị đẩy |
 | `state.projectiles[]` | `{id, owner, pos, prevPos, radius}` | Đạn. `owner` là `'enemy'` (đạn bóng) hoặc `'player'` (tia lửa của Ngọn Lửa Xuyên) |
 | `state.hazards[]` | `{id, kind, pos, radius, time, duration}` | Ô lửa của Lướt Cháy. `time` giảm dần về 0 |
 | `state.ash`, `state.kills` | số | Tro thu được và số quái đã giết trong lượt |
@@ -90,6 +92,15 @@ bàn phím, chuột ──> input.read() ──> stepGame(state, input, dt) ─�
 | `roomCleared` | `index` | Dọn xong phòng, `main.js` mở màn chọn nâng cấp |
 | `upgradeChosen` | `id` | Đã chọn nâng cấp |
 | `runWon` | `ash` | Dọn xong phòng cuối |
+| `lightRestored` | `amount` | Hồi ánh sáng khi dọn xong phòng |
+| `enemyBlocked` | `id`, `pos` | Đòn trúng boss đang được che chắn, không gây sát thương |
+| `bossWindup` | `id`, `pos`, `radius`, `duration` | Boss bắt đầu gồng đập đất: cần cảnh báo thật rõ để người chơi lướt né |
+| `bossSlam` | `id`, `pos`, `radius` | Boss đập đất |
+| `bossExposed` | `id`, `pos`, `duration` | Phá hết cột, boss lộ điểm yếu |
+| `bossShieldRestored` | `id`, `pos` | Cột mọc lại, boss gọi thêm Bóng Bò |
+| `bossEnraged` | `id`, `pos` | Boss xuống dưới nửa máu, bắt đầu bắn vòng đạn |
+| `bossVolley` | `id`, `pos`, `count` | Boss bắn một vòng đạn |
+| `bossDefeated` | | Boss chết, mọi thứ trong phòng tan biến |
 
 Sự kiện `attack` có thêm `followUp: true` khi là nhát thứ hai của Đèn Kép.
 

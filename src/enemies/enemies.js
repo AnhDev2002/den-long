@@ -3,6 +3,7 @@
 
 import { facingFromVector } from '../systems/combat/combat.js';
 import { clampToArena } from '../player/player.js';
+import { updateBoss } from './boss.js';
 
 /** Thời gian quái "hiện hình" sau khi sinh ra: chưa di chuyển, chưa đánh, chưa bị đánh. */
 export const SPAWN_TIME = 0.6;
@@ -37,8 +38,18 @@ export function createEnemy(type, cfg, pos, rng) {
     strafe: rng() < 0.5 ? -1 : 1,
     fuse: -1, // Bóng Nổ: < 0 là chưa châm ngòi
     dead: false,
-    exploded: false,
+    exploded: false, // chết không do người chơi (tự nổ, tan theo boss): không rơi tro
+    // Đứng yên tại chỗ (Cột Bóng Tối): không bị đẩy, không bị quái khác xô.
+    isStatic: cfg.speed === 0,
+    knockbackResist: cfg.knockbackResist ?? 0,
+    shielded: false, // boss đang được cột che chắn: miễn sát thương
+    damageTakenMultiplier: 1,
   };
+}
+
+/** Cấp id cho quái và đạn sinh ra giữa trận (boss gọi). */
+export function nextEnemyId() {
+  return nextId++;
 }
 
 /** Khoảng cách giữa mép hai hình tròn. */
@@ -52,13 +63,19 @@ function gap(a, ra, b, rb) {
  */
 export function damageEnemy(enemy, amount, events, knock = null) {
   if (enemy.dead || enemy.spawnTime > 0) return false;
-  enemy.hp -= amount;
-  enemy.hitTime = HIT_FLASH_TIME;
-  if (knock) {
-    enemy.knock.x += knock.x;
-    enemy.knock.z += knock.z;
+  if (enemy.shielded) {
+    events.push({ type: 'enemyBlocked', id: enemy.id, pos: { ...enemy.pos } });
+    return false;
   }
-  events.push({ type: 'enemyDamaged', id: enemy.id, pos: { ...enemy.pos }, damage: amount });
+  const dealt = amount * enemy.damageTakenMultiplier;
+  enemy.hp -= dealt;
+  enemy.hitTime = HIT_FLASH_TIME;
+  if (knock && !enemy.isStatic) {
+    const k = 1 - enemy.knockbackResist;
+    enemy.knock.x += knock.x * k;
+    enemy.knock.z += knock.z * k;
+  }
+  events.push({ type: 'enemyDamaged', id: enemy.id, pos: { ...enemy.pos }, damage: dealt });
   if (enemy.hp <= 0) {
     enemy.dead = true;
     return true;
@@ -97,7 +114,11 @@ export function updateEnemies(state, dt, hurtPlayer, events) {
     let move = { x: 0, z: 0 };
     let speed = cfg.speed;
 
-    if (e.type === 'spitter') {
+    if (e.type === 'pillar') {
+      continue; // Cột Bóng Tối không làm gì, chỉ đứng che chắn cho boss
+    } else if (e.type === 'boss') {
+      ({ move, speed } = updateBoss(state, e, cfg, dt, toPlayer, edgeGap, hurtPlayer, events));
+    } else if (e.type === 'spitter') {
       // Giữ khoảng cách, đi vòng sang ngang, bắn khi hồi chiêu xong.
       const pref = cfg.preferredDistance;
       const radial = dist > pref + 1 ? 1 : dist < pref - 1 ? -1 : 0;
@@ -112,7 +133,7 @@ export function updateEnemies(state, dt, hurtPlayer, events) {
           z: e.pos.z + toPlayer.z * (e.radius + cfg.projectileRadius),
         };
         state.projectiles.push({
-          id: nextId++,
+          id: nextEnemyId(),
           owner: 'enemy',
           pos: spawn,
           prevPos: { ...spawn },
@@ -173,13 +194,14 @@ export function updateEnemies(state, dt, hurtPlayer, events) {
   for (const e of state.enemies) if (!e.dead) clampToArena(e.pos, e.radius, state.arena);
 }
 
-/** Đẩy quái ra khỏi nhau và khỏi người chơi để không chồng lên nhau. */
+/** Đẩy quái ra khỏi nhau và khỏi người chơi để không chồng lên nhau. Vật đứng yên không bị xô. */
 function separate(state) {
   const list = state.enemies.filter((e) => !e.dead);
   for (let i = 0; i < list.length; i++) {
     const a = list[i];
     for (let j = i + 1; j < list.length; j++) {
       const b = list[j];
+      if (a.isStatic && b.isStatic) continue;
       const dx = b.pos.x - a.pos.x;
       const dz = b.pos.z - a.pos.z;
       const d = Math.hypot(dx, dz);
@@ -187,10 +209,13 @@ function separate(state) {
       if (overlap > 0) {
         const nx = d > 1e-6 ? dx / d : 1;
         const nz = d > 1e-6 ? dz / d : 0;
-        a.pos.x -= nx * overlap * 0.5;
-        a.pos.z -= nz * overlap * 0.5;
-        b.pos.x += nx * overlap * 0.5;
-        b.pos.z += nz * overlap * 0.5;
+        // Phần mỗi bên phải lùi: vật đứng yên không lùi, bên kia lùi trọn.
+        const shareA = a.isStatic ? 0 : b.isStatic ? 1 : 0.5;
+        const shareB = 1 - shareA;
+        a.pos.x -= nx * overlap * shareA;
+        a.pos.z -= nz * overlap * shareA;
+        b.pos.x += nx * overlap * shareB;
+        b.pos.z += nz * overlap * shareB;
       }
     }
     const p = state.player;
@@ -201,8 +226,14 @@ function separate(state) {
     if (overlap > 0) {
       const nx = d > 1e-6 ? dx / d : 1;
       const nz = d > 1e-6 ? dz / d : 0;
-      a.pos.x += nx * overlap;
-      a.pos.z += nz * overlap;
+      if (a.isStatic) {
+        // Người chơi không đi xuyên cột.
+        p.pos.x -= nx * overlap;
+        p.pos.z -= nz * overlap;
+      } else {
+        a.pos.x += nx * overlap;
+        a.pos.z += nz * overlap;
+      }
     }
   }
 }
