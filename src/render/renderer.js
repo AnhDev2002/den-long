@@ -358,8 +358,13 @@ function buildPlayerRig(scene, sharedUniforms, charOutlineMat, cageOutlineMat) {
     (gltf) => {
       const modelRoot = gltf.scene;
 
+      // Gom mesh trước rồi mới xử lý: attachOutline thêm mesh viền làm con,
+      // nếu xử lý ngay trong traverse thì sẽ gắn viền cho cả viền, đệ quy vô hạn.
+      const meshes = [];
       modelRoot.traverse((node) => {
-        if (!node.isMesh) return;
+        if (node.isMesh) meshes.push(node);
+      });
+      meshes.forEach((node) => {
         node.frustumCulled = false;
 
         const name = node.name || '';
