@@ -116,13 +116,17 @@ Thêm sự kiện mới thì thêm dòng vào bảng này cùng lúc với code.
 - Tên animation: `idle`, `run`, `attack`, `dash`, `hit`, `death`.
 - Ngân sách mỗi khung hình: dưới 200 draw call, dưới 300.000 tam giác. HUD tạm hiện cả hai con số này.
 
-## 8. Code
+## 8. Tên hiển thị
+
+Mọi chữ người chơi nhìn thấy (tên game, chiêu, quái, trạng thái, nhãn giao diện) nằm ở `src/ui/text.js`. Không viết cứng tên tiếng Việt trong code khác. Trong `index.html` dùng `data-text="nhóm.khoá"`. Trường `name` trong `data/enemies.json` phải khớp `TEXT.enemies` (có test kiểm tra).
+
+## 9. Code
 
 - Tên biến, hàm, file bằng tiếng Anh (`camelCase` cho biến và hàm, `kebab-case` cho tên file). Chú thích bằng tiếng Việt.
 - Mỗi hàm logic mới có ít nhất một test trong `tests/unit`. `npm test` phải xanh trước khi gộp nhánh.
 - Không tạo object mới trong vòng lặp vẽ nếu dùng lại được (tránh giật do dọn rác).
 
-## 9. Git
+## 10. Git
 
 - Nhánh `main` luôn chạy được. Mỗi việc một nhánh, đặt tên theo mã việc: `t05-shader-den-long`, `t11-nang-cap`.
 - Commit nhỏ, thông điệp ghi mã việc đầu tiên: `T05: thêm shader vùng sáng`.

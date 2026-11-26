@@ -1,3 +1,5 @@
+import { TEXT } from './text.js';
+
 /** @param {number} seconds Thời gian chơi, tính theo bước logic. */
 export function formatTime(seconds) {
   const whole = Math.floor(seconds);
@@ -13,6 +15,6 @@ export function healthPercent(value, max) {
 
 /** @param {{phase: string, exposedTime: number}} boss */
 export function bossStatus(boss) {
-  if (boss.phase === 'exposed') return `LỘ ĐIỂM YẾU · ${Math.ceil(boss.exposedTime)} giây`;
-  return 'Được che chắn: phá hết cột';
+  if (boss.phase === 'exposed') return `${TEXT.states.exposed} · ${Math.ceil(boss.exposedTime)} ${TEXT.ui.seconds}`;
+  return TEXT.states.shielded;
 }

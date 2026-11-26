@@ -1,4 +1,5 @@
 import './upgrade-picker.css';
+import { TEXT } from './text.js';
 
 const OPENING_GUARD_MS = 400;
 
@@ -16,7 +17,7 @@ export function showUpgradePicker(choices, onChoose) {
   dialog.className = 'upgrade-picker';
   dialog.tabIndex = -1;
   const title = document.createElement('h2');
-  title.textContent = 'Chọn bấc đèn';
+  title.textContent = `Chọn ${TEXT.resources.upgrade}`;
   dialog.setAttribute('aria-label', title.textContent);
   const cards = document.createElement('div');
   cards.className = 'upgrade-picker-cards';

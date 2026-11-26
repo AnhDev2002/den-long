@@ -8,18 +8,18 @@
     <link rel="stylesheet" href="/src/ui/game.css" />
   </head>
   <body>
-    <canvas id="game" tabindex="-1" aria-label="Sàn đấu"></canvas>
+    <canvas id="game" tabindex="-1" data-text-label="ui.arena"></canvas>
     <div id="hud" hidden>
       <section id="light-panel" class="hud-panel">
-        <div class="meter-label"><strong>Ánh sáng</strong><span id="light-value"></span></div>
-        <progress id="light-bar" aria-label="Ánh sáng" max="100" value="100"></progress>
+        <div class="meter-label"><strong data-text="resources.light"></strong><span id="light-value"></span></div>
+        <progress id="light-bar" data-text-label="resources.light" max="100" value="100"></progress>
       </section>
-      <section class="hud-panel room-panel" aria-label="Phòng hiện tại">
+      <section class="hud-panel room-panel" data-text-label="ui.currentRoom">
         <strong id="room"></strong><span id="enemies"></span><span id="ash"></span>
       </section>
       <section id="boss-panel" class="hud-panel" hidden>
         <div class="meter-label"><strong id="boss-name"></strong><span id="boss-health"></span></div>
-        <progress id="boss-bar" aria-label="Máu boss" max="100" value="100"></progress>
+        <progress id="boss-bar" data-text-label="ui.bossHealth" max="100" value="100"></progress>
         <div id="boss-status"></div>
       </section>
     </div>
@@ -30,26 +30,27 @@
           <div class="lantern"><i class="crown"></i><i class="glass"></i><i class="wick"></i><i class="foot"></i></div>
         </div>
         <div class="screen-content">
-          <h1 id="screen-title">Đèn Lồng Cuối Cùng</h1>
+          <h1 id="screen-title" data-text="gameTitle"></h1>
           <dl id="results" hidden>
-            <div><dt>Phòng đã qua</dt><dd id="result-rooms"></dd></div>
-            <div><dt>Quái đã giết</dt><dd id="result-kills"></dd></div>
-            <div><dt>Tro thu được</dt><dd id="result-ash"></dd></div>
-            <div><dt>Thời gian chơi</dt><dd id="result-time"></dd></div>
+            <div><dt data-text="ui.roomsCleared"></dt><dd id="result-rooms"></dd></div>
+            <div><dt data-text="ui.kills"></dt><dd id="result-kills"></dd></div>
+            <div><dt data-text="resources.ash"></dt><dd id="result-ash"></dd></div>
+            <div><dt data-text="ui.timePlayed"></dt><dd id="result-time"></dd></div>
           </dl>
           <div class="actions">
-            <button type="button" id="start">Bắt đầu</button>
-            <button type="button" id="resume" hidden>Tiếp tục</button>
-            <button type="button" id="restart" hidden>Chơi lại</button>
+            <button type="button" id="start" data-text="ui.start"></button>
+            <button type="button" id="resume" data-text="ui.resume" hidden></button>
+            <button type="button" id="restart" data-text="ui.restart" hidden></button>
           </div>
         </div>
       </div>
-      <ul id="controls" aria-label="Điều khiển">
-        <li><kbd>WASD / ↑↓←→</kbd> Di chuyển</li><li><kbd>Chuột trái</kbd> Đánh</li>
-        <li><kbd>Chuột phải</kbd> Bùng sáng</li><li><kbd>Shift</kbd> Lướt</li><li><kbd>P</kbd> Tạm dừng</li>
+      <ul id="controls" data-text-label="ui.controls">
+        <li><kbd>WASD / ↑↓←→</kbd> <span data-text="ui.move"></span></li><li><kbd>Chuột trái</kbd> <span data-text="skills.attack"></span></li>
+        <li><kbd>Chuột phải</kbd> <span data-text="skills.burst"></span></li><li><kbd>Shift</kbd> <span data-text="skills.dash"></span></li><li><kbd>P</kbd> <span data-text="ui.pause"></span></li>
       </ul>
     </dialog>
     <div id="restore" role="status" hidden></div>
+    <div id="wave-banner" role="status" hidden></div>
     <div id="performance" hidden></div>
     <script type="module" src="/src/main.js"></script>
   </body>
