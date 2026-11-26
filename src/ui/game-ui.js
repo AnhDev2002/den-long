@@ -1,4 +1,5 @@
 import { bossStatus, formatTime, healthPercent } from './format.js';
+import { TEXT, applyStaticText } from './text.js';
 
 const byId = (id) => document.getElementById(id);
 const isBoss = (enemy) => enemy.type === 'boss';
@@ -33,12 +34,15 @@ export function createGameUI({ onStart, onResume, onRestart }) {
   const start = byId('start');
   const resume = byId('resume');
   const restart = byId('restart');
+  const waveBanner = byId('wave-banner');
+  let waveTimer;
   let restoreTimer;
   let frames = 0;
   let lastSample = 0;
   let cleared = 0;
   let resultOpenedAt = null;
 
+  applyStaticText();
   start.addEventListener('click', onStart);
   resume.addEventListener('click', onResume);
   restart.addEventListener('click', onRestart);
@@ -63,7 +67,7 @@ export function createGameUI({ onStart, onResume, onRestart }) {
     const results = mode === 'lost' || mode === 'won';
     screen.dataset.mode = mode;
     byId('screen-title').textContent = {
-      menu: 'Đèn Lồng Cuối Cùng', paused: 'Tạm dừng', lost: 'Đèn đã tắt', won: 'Ngọn lửa đã trở lại',
+      menu: TEXT.gameTitle, paused: TEXT.states.paused, lost: TEXT.states.lost, won: TEXT.states.won,
     }[mode];
     byId('controls').hidden = mode !== 'menu';
     byId('results').hidden = !results;
@@ -101,16 +105,17 @@ export function createGameUI({ onStart, onResume, onRestart }) {
     const percent = healthPercent(state.light.value, state.light.max);
     if (lightBar.value !== percent) lightBar.value = percent;
     setText(lightValue, `${Math.ceil(state.light.value)} / ${state.light.max}`);
-    setText(room, `Phòng ${state.room.index}/${state.room.total}`);
-    setText(enemies, `${state.enemies.length} quái`);
-    setText(ash, `${state.ash} tro`);
+    const wave = state.room.totalWaves > 1 ? ` · ${TEXT.ui.wave} ${state.room.wave}/${state.room.totalWaves}` : '';
+    setText(room, `${TEXT.ui.room} ${state.room.index}/${state.room.total}${wave}`);
+    setText(enemies, `${state.enemies.length} ${TEXT.ui.enemiesLeft}`);
+    setText(ash, `${state.ash} ${TEXT.resources.ash}`);
     const boss = state.room.isBoss && state.enemies.find(isBoss);
     bossPanel.hidden = !boss;
     if (!boss) return;
     const hp = healthPercent(boss.hp, boss.maxHp);
     if (bossBar.value !== hp) bossBar.value = hp;
     bossPanel.classList.toggle('enraged', boss.enraged);
-    setText(bossName, boss.enraged ? 'Người Nuốt Đèn · Nổi giận' : 'Người Nuốt Đèn');
+    setText(bossName, boss.enraged ? `${TEXT.enemies.boss} · ${TEXT.states.enraged}` : TEXT.enemies.boss);
     setText(bossHealth, `${hp}%`);
     setText(phase, bossStatus(boss));
   }
@@ -131,10 +136,17 @@ export function createGameUI({ onStart, onResume, onRestart }) {
     if (healed?.amount > 0) {
       (document.querySelector('dialog:modal') ?? light).append(restore);
       restore.textContent = `+${Math.round(healed.amount)}`;
-      restore.setAttribute('aria-label', `Hồi ${Math.round(healed.amount)} ánh sáng`);
+      restore.setAttribute('aria-label', `Hồi ${Math.round(healed.amount)} ${TEXT.resources.light}`);
       restore.hidden = false;
       clearTimeout(restoreTimer);
       restoreTimer = setTimeout(() => { restore.hidden = true; }, 2000);
+    }
+    const incoming = events.find((event) => event.type === 'waveIncoming');
+    if (incoming) {
+      waveBanner.textContent = `${TEXT.states.waveIncoming} · ${TEXT.ui.wave} ${incoming.wave}/${incoming.totalWaves}`;
+      waveBanner.hidden = false;
+      clearTimeout(waveTimer);
+      waveTimer = setTimeout(() => { waveBanner.hidden = true; }, Math.max(1200, incoming.delay * 1000 + 600));
     }
     if (!stats.hidden && events.some((event) => event.type === 'roomCleared')) {
       (document.querySelector('dialog:modal') ?? document.body).append(stats);
@@ -164,6 +176,8 @@ export function createGameUI({ onStart, onResume, onRestart }) {
     cleared = 0;
     clearTimeout(restoreTimer);
     restore.hidden = true;
+    clearTimeout(waveTimer);
+    waveBanner.hidden = true;
     light.classList.remove('hit');
     play();
   }

@@ -50,12 +50,18 @@ test('đủ 10 nâng cấp, id không trùng, chỉ số trỏ tới đúng ch�
   }
 });
 
-test('phòng: đủ số phòng, boss ở phòng cuối, quái trong phòng đều có trong enemies.json', () => {
+test('phòng: đủ số phòng, boss ở phòng cuối, quái trong mọi đợt đều có trong enemies.json', () => {
   const r = data.rooms;
   assert.equal(r.bossRoom, r.roomsPerRun);
+  assert.ok(r.waveDelay > 0 && r.nextWaveWhenLeft >= 0);
   for (let i = 1; i <= r.roomsPerRun; i++) {
-    const spawns = r.enemiesPerRoom[String(i)];
-    assert.ok(spawns, `thiếu cấu hình phòng ${i}`);
-    for (const id of Object.keys(spawns)) assert.ok(data.enemies[id], `phòng ${i}: không có quái ${id}`);
+    const waves = r.roomWaves[String(i)];
+    assert.ok(Array.isArray(waves) && waves.length > 0, `phòng ${i} không có đợt quái nào`);
+    for (const [w, spawns] of waves.entries()) {
+      const total = Object.values(spawns).reduce((a, b) => a + b, 0);
+      assert.ok(total > 0, `phòng ${i} đợt ${w + 1} rỗng`);
+      for (const id of Object.keys(spawns)) assert.ok(data.enemies[id], `phòng ${i} đợt ${w + 1}: không có quái ${id}`);
+    }
   }
+  assert.deepEqual(Object.keys(r.roomWaves[String(r.bossRoom)][0]), ['boss'], 'phòng boss chỉ có boss');
 });

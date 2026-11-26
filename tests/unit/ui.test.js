@@ -29,7 +29,7 @@ test('phần trăm máu dùng giới hạn hiện hành và nằm trong 0–100'
 });
 
 test('boss có khiên chỉ cách phá, boss lộ điểm yếu đếm giây còn lại', () => {
-  assert.equal(bossStatus({ phase: 'shielded', exposedTime: 0 }), 'Được che chắn: phá hết cột');
-  assert.equal(bossStatus({ phase: 'exposed', exposedTime: 6.1 }), 'LỘ ĐIỂM YẾU · 7 giây');
-  assert.equal(bossStatus({ phase: 'exposed', exposedTime: 0.01 }), 'LỘ ĐIỂM YẾU · 1 giây');
+  assert.equal(bossStatus({ phase: 'shielded', exposedTime: 0 }), 'Ám trụ hộ thể: phá hết Ám Trụ');
+  assert.equal(bossStatus({ phase: 'exposed', exposedTime: 6.1 }), 'PHÁ PHÒNG · 7 giây');
+  assert.equal(bossStatus({ phase: 'exposed', exposedTime: 0.01 }), 'PHÁ PHÒNG · 1 giây');
 });

@@ -159,3 +159,14 @@ h1 {
   .hit { animation: hit-still .36s ease-out; }
   @keyframes hit-still { from { border-color: #ff9c90; background: #892e37; } }
 }
+
+/* Báo đợt quái mới (Claude Code thêm, Codex có thể chỉnh lại cho đẹp). */
+#wave-banner {
+  position: fixed; top: 22%; left: 50%; transform: translateX(-50%); z-index: 3;
+  pointer-events: none; padding: .55rem 1.4rem; border-radius: 999px;
+  background: rgba(20, 14, 26, .82); border: 1px solid rgba(180, 140, 255, .5);
+  color: #e6d4ff; font-weight: 700; letter-spacing: .04em; text-shadow: 0 0 .7rem #9b6bff;
+  animation: wave-in .35s ease-out;
+}
+@keyframes wave-in { from { opacity: 0; transform: translate(-50%, -8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+

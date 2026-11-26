@@ -12,7 +12,7 @@ import {
   updateHazards,
   updateProjectiles,
 } from '../systems/combat/player-combat.js';
-import { startRoom } from '../levels/rooms.js';
+import { startRoom, updateWaves, isRoomCleared } from '../levels/rooms.js';
 import { applyUpgrade } from '../upgrades/upgrades.js';
 import { createRng, randomSeed } from './rng.js';
 
@@ -106,6 +106,9 @@ export function stepGame(state, input, dt) {
   updateEnemies(state, dt, hurtPlayer, events);
   updateProjectiles(state, dt, hurtPlayer, events);
 
+  // 3b. Đợt quái kế tiếp.
+  updateWaves(state, dt, events);
+
   // 4. Dọn quái đã chết. Boss chết thì cột và quái còn lại tan biến theo (không rơi tro).
   if (state.enemies.some((e) => e.type === 'boss' && e.dead && !e.exploded)) {
     for (const e of state.enemies) {
@@ -138,7 +141,7 @@ export function stepGame(state, input, dt) {
     events.push({ type: 'lightOut' });
     return events;
   }
-  if (state.room && state.enemies.length === 0) {
+  if (isRoomCleared(state)) {
     state.projectiles = state.projectiles.filter((p) => p.owner === 'player');
     if (data.light.restoreOnRoomClear > 0) {
       const before = state.light.value;

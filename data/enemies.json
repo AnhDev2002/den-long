@@ -1,22 +1,22 @@
 {
   "crawler": {
-    "name": "Bóng Bò",
+    "name": "Ảnh Trùng",
     "role": "Lao vào cận chiến",
-    "hp": 30,
+    "hp": 20,
     "radius": 0.45,
     "speed": 3.2,
-    "lightDamage": 8,
+    "lightDamage": 4,
     "attackRange": 1.0,
     "attackCooldown": 1.0,
     "ashDrop": 1
   },
   "spitter": {
-    "name": "Bóng Phun",
+    "name": "Độc Ảnh",
     "role": "Bắn từ xa, giữ khoảng cách",
     "hp": 20,
     "radius": 0.4,
     "speed": 2.2,
-    "lightDamage": 6,
+    "lightDamage": 4,
     "preferredDistance": 6,
     "projectileSpeed": 7,
     "fireCooldown": 1.8,
@@ -25,7 +25,7 @@
     "projectileRange": 12
   },
   "bomber": {
-    "name": "Bóng Nổ",
+    "name": "Bạo Ảnh",
     "role": "Lao tới rồi tự nổ, dập tắt ánh sáng xung quanh",
     "hp": 15,
     "radius": 0.4,
@@ -37,8 +37,8 @@
     "triggerDistance": 0.6
   },
   "boss": {
-    "name": "Người Nuốt Đèn",
-    "role": "Boss phòng 5: hút ánh sáng khi đứng gần, được 4 Cột Bóng Tối che chắn; phá hết cột để lộ điểm yếu",
+    "name": "Thôn Đăng Ma",
+    "role": "Boss phòng 5: hút Linh Quang khi đứng gần, được 4 Ám Trụ che chắn; phá hết Ám Trụ để phá phòng",
     "hp": 400,
     "radius": 1.4,
     "speed": 1.8,
@@ -61,8 +61,8 @@
     "volleyCooldown": 3.5
   },
   "pillar": {
-    "name": "Cột Bóng Tối",
-    "role": "Che chắn cho boss; phá hết cột thì boss lộ điểm yếu",
+    "name": "Ám Trụ",
+    "role": "Che chắn cho boss; phá hết thì boss bị phá phòng",
     "hp": 40,
     "radius": 0.6,
     "speed": 0,

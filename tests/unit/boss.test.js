@@ -157,6 +157,8 @@ test('boss chết thì mọi thứ tan biến và thắng lượt', () => {
 test('dọn xong phòng thường thì hồi ánh sáng', () => {
   const s = createGame(loadData(), { seed: 2 });
   s.pendingEvents = [];
+  s.room.wave = s.room.totalWaves;
+  s.data.light.restorePerKill = 0; // chỉ đo phần hồi khi dọn phòng
   s.light.value = 40;
   for (const e of s.enemies) {
     e.spawnTime = 0;

@@ -1,62 +1,62 @@
 [
   {
     "id": "lua-manh",
-    "name": "Lửa Mạnh",
-    "description": "Đòn đánh gây thêm 25% sát thương.",
+    "name": "Liệt Hỏa",
+    "description": "Hỏa Trảm gây thêm 25% sát thương.",
     "effects": [{ "stat": "player.attack.damage", "op": "mul", "value": 1.25 }]
   },
   {
     "id": "bac-dai",
-    "name": "Bấc Dài",
-    "description": "Tầm đánh xa hơn 30%.",
+    "name": "Trường Tâm",
+    "description": "Tầm Hỏa Trảm xa hơn 30%.",
     "effects": [{ "stat": "player.attack.range", "op": "mul", "value": 1.3 }]
   },
   {
     "id": "chan-nhe",
-    "name": "Chân Nhẹ",
+    "name": "Khinh Thân",
     "description": "Đi nhanh hơn 15%.",
     "effects": [{ "stat": "player.moveSpeed", "op": "mul", "value": 1.15 }]
   },
   {
     "id": "luot-nhanh",
-    "name": "Lướt Nhanh",
-    "description": "Thời gian hồi lướt giảm 30%.",
+    "name": "Tật Ảnh",
+    "description": "Thời gian hồi Ảnh Bộ giảm 30%.",
     "effects": [{ "stat": "player.dash.cooldown", "op": "mul", "value": 0.7 }]
   },
   {
     "id": "long-den-day",
-    "name": "Lồng Đèn Dày",
-    "description": "Ánh sáng tối đa tăng thêm 25.",
+    "name": "Hậu Đăng",
+    "description": "Linh Quang tối đa tăng thêm 25.",
     "effects": [{ "stat": "light.max", "op": "add", "value": 25 }]
   },
   {
     "id": "bung-sang-rong",
-    "name": "Bùng Sáng Rộng",
-    "description": "Chiêu bùng sáng rộng hơn 40%.",
+    "name": "Quảng Bộc",
+    "description": "Quang Bộc rộng hơn 40%.",
     "effects": [{ "stat": "light.burstRadius", "op": "mul", "value": 1.4 }]
   },
   {
     "id": "hut-sang",
-    "name": "Hút Sáng",
-    "description": "Mỗi con quái bị giết hồi 3 ánh sáng.",
+    "name": "Hấp Quang",
+    "description": "Mỗi yêu vật bị diệt hồi thêm 3 Linh Quang.",
     "effects": [{ "stat": "light.restorePerKill", "op": "add", "value": 3 }]
   },
   {
     "id": "ngon-lua-xuyen",
-    "name": "Ngọn Lửa Xuyên",
-    "description": "Đòn đánh bắn ra một tia lửa xuyên qua quái.",
+    "name": "Xuyên Hỏa",
+    "description": "Hỏa Trảm bắn ra một tia lửa xuyên qua yêu vật.",
     "special": "pierce"
   },
   {
     "id": "den-kep",
-    "name": "Đèn Kép",
-    "description": "Mỗi lần đánh chém hai nhát liền nhau.",
+    "name": "Song Trảm",
+    "description": "Mỗi lần Hỏa Trảm chém hai nhát liền nhau.",
     "special": "doubleStrike"
   },
   {
     "id": "luot-chay",
-    "name": "Lướt Cháy",
-    "description": "Lướt để lại vệt lửa gây sát thương trong 2 giây.",
+    "name": "Hỏa Ảnh",
+    "description": "Ảnh Bộ để lại vệt lửa gây sát thương trong 2 giây.",
     "special": "fireTrail"
   }
 ]

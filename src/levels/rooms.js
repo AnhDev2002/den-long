@@ -37,28 +37,98 @@ export function pickSpawnPoint(state, radius, rng) {
   return best;
 }
 
+/** Danh sách đợt quái của phòng index, mỗi đợt là { loại quái: số lượng }. */
+export function roomWaves(rooms, index) {
+  return rooms.roomWaves[String(index)] ?? [];
+}
+
+/** Sinh một đợt quái. Trả về số quái đã sinh. */
+function spawnWave(state, spawns) {
+  const enemyData = state.data.enemies;
+  let count = 0;
+  for (const [type, n] of Object.entries(spawns)) {
+    for (let i = 0; i < n; i++) {
+      const cfg = enemyData[type];
+      const pos = pickSpawnPoint(state, cfg.radius, state.rng);
+      const enemy = createEnemy(type, cfg, pos, state.rng);
+      state.enemies.push(enemy);
+      if (type === 'boss') setupBoss(state, enemy, state.rng);
+      count++;
+    }
+  }
+  return count;
+}
+
 /**
- * Bắt đầu phòng số index: đặt người chơi giữa phòng, xoá đạn, sinh quái.
+ * Bắt đầu phòng số index: đặt người chơi giữa phòng, xoá đạn, sinh đợt quái đầu tiên.
  * @returns {object[]} Sự kiện.
  */
 export function startRoom(state, index) {
-  const { rooms, enemies: enemyData } = state.data;
-  state.room = { index, total: rooms.roomsPerRun, isBoss: index === rooms.bossRoom };
+  const { rooms } = state.data;
+  const waves = roomWaves(rooms, index);
+  state.room = {
+    index,
+    total: rooms.roomsPerRun,
+    isBoss: index === rooms.bossRoom,
+    wave: 0, // số đợt đã sinh
+    totalWaves: waves.length,
+    nextWaveIn: -1, // > 0: đang đếm ngược tới đợt kế
+  };
   state.player.pos.x = state.player.prevPos.x = 0;
   state.player.pos.z = state.player.prevPos.z = 0;
   state.enemies = [];
   state.projectiles = [];
   state.hazards = [];
 
-  const spawns = rooms.enemiesPerRoom[String(index)] ?? {};
-  for (const [type, count] of Object.entries(spawns)) {
-    for (let i = 0; i < count; i++) {
-      const cfg = enemyData[type];
-      const pos = pickSpawnPoint(state, cfg.radius, state.rng);
-      const enemy = createEnemy(type, cfg, pos, state.rng);
-      state.enemies.push(enemy);
-      if (type === 'boss') setupBoss(state, enemy, state.rng);
-    }
+  const events = [];
+  if (waves.length > 0) {
+    state.room.wave = 1;
+    const enemyCount = spawnWave(state, waves[0]);
+    events.push({ type: 'roomStarted', index, isBoss: state.room.isBoss, enemyCount, totalWaves: waves.length });
+    events.push({ type: 'waveStarted', room: index, wave: 1, totalWaves: waves.length, enemyCount });
+  } else {
+    events.push({ type: 'roomStarted', index, isBoss: state.room.isBoss, enemyCount: 0, totalWaves: 0 });
   }
-  return [{ type: 'roomStarted', index, isBoss: state.room.isBoss, enemyCount: state.enemies.length }];
+  return events;
+}
+
+/** Quái "đang đánh" (không tính Cột Bóng Tối và quái đã chết). */
+function fightingEnemies(state) {
+  let n = 0;
+  for (const e of state.enemies) if (!e.dead && e.type !== 'pillar') n++;
+  return n;
+}
+
+/**
+ * Gọi mỗi bước: khi quái của đợt hiện tại còn ít, đếm ngược rồi sinh đợt kế.
+ * @param {object} state
+ * @param {number} dt
+ * @param {object[]} events
+ */
+export function updateWaves(state, dt, events) {
+  const room = state.room;
+  if (!room || room.wave >= room.totalWaves) return;
+  const { rooms } = state.data;
+
+  if (room.nextWaveIn > 0) {
+    room.nextWaveIn -= dt;
+    if (room.nextWaveIn <= 0) {
+      room.nextWaveIn = -1;
+      const spawns = roomWaves(rooms, room.index)[room.wave];
+      room.wave++;
+      const enemyCount = spawnWave(state, spawns);
+      events.push({ type: 'waveStarted', room: room.index, wave: room.wave, totalWaves: room.totalWaves, enemyCount });
+    }
+    return;
+  }
+  if (fightingEnemies(state) <= rooms.nextWaveWhenLeft) {
+    room.nextWaveIn = rooms.waveDelay;
+    events.push({ type: 'waveIncoming', room: room.index, wave: room.wave + 1, totalWaves: room.totalWaves, delay: rooms.waveDelay });
+  }
+}
+
+/** Phòng đã xong: sinh hết các đợt và không còn quái. */
+export function isRoomCleared(state) {
+  const room = state.room;
+  return Boolean(room) && room.wave >= room.totalWaves && room.nextWaveIn < 0 && state.enemies.length === 0;
 }

@@ -7,7 +7,7 @@
  * @property {{x: number, z: number} | null} aim Điểm chuột chỉ trên mặt đất, null nếu chưa có.
  * @property {boolean} attack Đang giữ chuột trái.
  * @property {boolean} burst Vừa bấm chuột phải (chỉ đúng trong một bước).
- * @property {boolean} dash Vừa bấm Space (chỉ đúng trong một bước).
+ * @property {boolean} dash Vừa bấm Shift (chỉ đúng trong một bước).
  */
 
 export const KEY_BINDINGS = Object.freeze({
@@ -15,10 +15,56 @@ export const KEY_BINDINGS = Object.freeze({
   down: ['KeyS', 'ArrowDown'],
   left: ['KeyA', 'ArrowLeft'],
   right: ['KeyD', 'ArrowRight'],
-  dash: ['Space'],
+  dash: ['ShiftLeft', 'ShiftRight'],
 });
 
 const SQRT1_2 = Math.SQRT1_2;
+
+/**
+ * Bộ gõ tiếng Việt (Unikey, EVKey, kiểu Telex) "nuốt" phím thật rồi gửi chữ có dấu thay vào.
+ * Ví dụ bấm D hai lần: lần hai trình duyệt chỉ nhận được chữ "đ", không có mã KeyD.
+ * Bảng này đoán lại phím vật lý từ dấu vừa được thêm vào chữ.
+ */
+const TELEX_MARK_TO_CODE = Object.freeze({
+  '\u0301': 'KeyS', // dấu sắc
+  '\u0300': 'KeyF', // dấu huyền
+  '\u0309': 'KeyR', // dấu hỏi
+  '\u0303': 'KeyX', // dấu ngã
+  '\u0323': 'KeyJ', // dấu nặng
+  '\u0306': 'KeyW', // ă
+  '\u031b': 'KeyW', // ư, ơ
+});
+const TONE_MARKS = ['\u0301', '\u0300', '\u0309', '\u0303', '\u0323'];
+
+/**
+ * Đoán mã phím vật lý từ một chữ mà bộ gõ tiếng Việt gửi tới.
+ * @param {string} key KeyboardEvent.key
+ * @returns {string | null} Mã kiểu KeyboardEvent.code, hoặc null nếu không đoán được.
+ */
+export function codeFromImeKey(key) {
+  if (typeof key !== 'string' || key.length !== 1) return null;
+  const lower = key.toLowerCase();
+  if (lower === 'đ') return 'KeyD';
+  if (/^[a-z]$/.test(lower)) return `Key${lower.toUpperCase()}`;
+  const parts = lower.normalize('NFD');
+  const base = parts[0];
+  const marks = parts.slice(1);
+  // Dấu thanh luôn là phím bấm sau cùng (as -> á), nên ưu tiên dấu thanh.
+  for (const m of TONE_MARKS) if (marks.includes(m)) return TELEX_MARK_TO_CODE[m];
+  for (const m of marks) if (TELEX_MARK_TO_CODE[m]) return TELEX_MARK_TO_CODE[m];
+  if (marks.includes('\u0302') && /^[aeo]$/.test(base)) return `Key${base.toUpperCase()}`; // aa -> â
+  return null;
+}
+
+/** Sự kiện phím này có phải do bộ gõ tiếng Việt gửi thay phím thật không. */
+export function isImeKeyEvent(e) {
+  if (e.key === 'Process' || e.isComposing) return true;
+  const noCode = e.code === '' || e.code === 'Unidentified';
+  return typeof e.key === 'string' && e.key.length === 1 && (noCode || /[^\x00-\x7f]/.test(e.key));
+}
+
+/** Phím bộ gõ gửi thay chỉ là một cú chạm: giữ nó trong chừng này mili giây rồi tự nhả. */
+const IME_TAP_MS = 150;
 
 /**
  * Hướng trên màn hình từ các phím đang giữ. x sang phải, y lên trên. Đi chéo vẫn dài 1.
@@ -53,22 +99,50 @@ export function screenToWorldMove(screen) {
  * @param {object} [options]
  * @param {(ndc: {x: number, y: number}) => ({x: number, z: number} | null)} [options.getAimPoint]
  *   Đổi toạ độ chuột chuẩn hoá (-1..1) sang điểm trên mặt đất. Renderer cung cấp hàm này.
+ * @param {() => void} [options.onImeDetected] Gọi một lần khi phát hiện bộ gõ tiếng Việt đang bật.
  */
-export function createInput(target, { getAimPoint } = {}) {
+export function createInput(target, { getAimPoint, onImeDetected } = {}) {
   const pressed = new Set();
   const pointer = { x: 0, y: 0, known: false };
   let attackHeld = false;
   let burstPressed = false;
   let dashPressed = false;
 
+  const imeTaps = new Map(); // mã phím -> hẹn giờ tự nhả
+  let imeWarned = false;
+
   function onKeyDown(e) {
+    if (isImeKeyEvent(e)) {
+      if (!imeWarned) {
+        imeWarned = true;
+        if (onImeDetected) onImeDetected();
+      }
+      const code = codeFromImeKey(e.key);
+      if (!code) return;
+      // Coi như một cú chạm ngắn: phím thật đã bị bộ gõ nuốt nên không có keyup tương ứng.
+      if (!pressed.has(code) || imeTaps.has(code)) {
+        pressed.add(code);
+        clearTimeout(imeTaps.get(code));
+        imeTaps.set(code, setTimeout(() => {
+          imeTaps.delete(code);
+          pressed.delete(code);
+        }, IME_TAP_MS));
+      }
+      return;
+    }
+    if (e.code === 'Backspace') return; // bộ gõ gửi Backspace để xoá chữ cũ: bỏ qua
     if (KEY_BINDINGS.dash.includes(e.code)) {
       e.preventDefault();
       if (!e.repeat) dashPressed = true;
     }
+    if (imeTaps.has(e.code)) {
+      clearTimeout(imeTaps.get(e.code));
+      imeTaps.delete(e.code);
+    }
     pressed.add(e.code);
   }
   function onKeyUp(e) {
+    if (isImeKeyEvent(e)) return; // keyup giả của bộ gõ: để hẹn giờ tự nhả lo
     pressed.delete(e.code);
   }
   function onPointerMove(e) {
@@ -86,6 +160,8 @@ export function createInput(target, { getAimPoint } = {}) {
     if (e.button === 0) attackHeld = false;
   }
   function onBlur() {
+    for (const t of imeTaps.values()) clearTimeout(t);
+    imeTaps.clear();
     pressed.clear();
     attackHeld = false;
   }
