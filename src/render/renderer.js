@@ -1,5 +1,5 @@
-// Renderer phong cách toon 3 bậc sáng, viền outline mảnh, shader vùng sáng đèn lồng (T05)
-// và mô hình nhân vật người giữ đèn low-poly kèm 6 animation (T06).
+// Renderer phong cách toon 3 bậc sáng, viền outline mảnh, shader vùng sáng đèn lồng (T05),
+// mô hình người giữ đèn kèm Hỏa Trảm 2 chiều trái/phải + Ảnh Bộ kéo bóng mờ + rung camera (anim-dep-hon).
 // Quy tắc: file này chỉ ĐỌC state, không bao giờ sửa state, không tạo object mới trong vòng lặp vẽ.
 
 import * as THREE from 'three';
@@ -18,6 +18,7 @@ import {
   createLanternFlameMaterial,
   createLanternHaloMaterial,
   createAttackArcMaterial,
+  createAfterimageMaterial,
   createBurstRingMaterial,
   createContactShadowMaterial,
 } from './shaders/index.js';
@@ -25,6 +26,7 @@ import {
 // Tốc độ làm mượt bán kính vùng sáng (hàm mũ theo dt, không phụ thuộc FPS).
 const RADIUS_SMOOTH_SPEED = 10.0;
 const MAX_FRAME_DT = 0.05;
+const DASH_GHOST_COUNT = 5;
 
 // Đường dẫn model nhân vật người giữ đèn nén Draco (.glb).
 const KEEPER_MODEL_URL = new URL('../../assets/models/player/keeper.glb', import.meta.url).href;
@@ -33,7 +35,7 @@ const KEEPER_MODEL_URL = new URL('../../assets/models/player/keeper.glb', import
 const DEFAULT_LANTERN_OFFSET = Object.freeze({ x: -0.3, y: 1.02, z: 0.38 });
 
 // Tập tên clip dùng một lần (không lặp vô hạn).
-const ONE_SHOT_CLIPS = new Set(['attack', 'dash', 'hit', 'death']);
+const ONE_SHOT_CLIPS = new Set(['attack', 'attack_alt', 'dash', 'hit', 'death']);
 
 // Dùng chung một bộ giải mã Draco cho toàn phiên làm việc.
 let sharedGltfLoader = null;
@@ -81,27 +83,61 @@ export function createRenderer(canvas, initialState) {
 
   const arenaRig = buildArena(scene, initialState.arena, sharedUniforms, wallOutlineMat);
 
-  // Nhân vật người giữ đèn (nạp model keeper.glb nén Draco, gắn shader toon + outline + 6 animation).
+  // Trạng thái rung camera nhẹ (dùng cho Thôn Đăng Ma đập đất, Bạo Ảnh nổ, Bùng sáng).
+  const camShake = { timer: 0, duration: 0.3, amp: 0 };
+  function triggerCameraShake(amp, duration) {
+    if (amp >= camShake.amp * (camShake.timer / Math.max(0.01, camShake.duration))) {
+      camShake.amp = amp;
+      camShake.duration = duration;
+      camShake.timer = duration;
+    }
+  }
+
+  // Nhân vật người giữ đèn (nạp model keeper.glb nén Draco + pool 5 vệt bóng mờ Ảnh Bộ).
   const playerRig = buildPlayerRig(scene, sharedUniforms, charOutlineMat, cageOutlineMat);
   scene.add(playerRig.group);
 
-  // Hệ thống vẽ quái, Boss Người Nuốt Đèn, Cột Bóng Tối, đạn, ô lửa và hiệu ứng sự kiện (T08).
-  const enemyRenderer = createEnemyRenderer(scene, sharedUniforms, getGltfLoader());
+  // Hệ thống vẽ quái, Thôn Đăng Ma, Trụ Hắc Ám, đạn, ô lửa, khói tan biến và hiệu ứng sự kiện.
+  const enemyRenderer = createEnemyRenderer(scene, sharedUniforms, getGltfLoader(), triggerCameraShake);
 
-  // Vệt chém hình quạt hướng +z rồi xoay theo facing.
+  // Vệt lửa Hỏa Trảm uốn cong 3D theo đường chém trái/phải xen kẽ (chuẩn hoá theo bán kính 1.0 rồi scale theo range).
   const attackCfg = initialState.data.player.attack;
-  const arcRad = (attackCfg.arcDegrees * Math.PI) / 180;
+  const halfSpan = ((attackCfg.arcDegrees * Math.PI) / 180) * 0.62;
   const attackPivot = new THREE.Group();
-  const attackInnerR = 0.5;
-  const attackMat = createAttackArcMaterial(attackInnerR, attackCfg.range, PALETTE.attack);
+  const unitInnerR = 0.24;
+  const unitOuterR = 1.04;
+  const attackMat = createAttackArcMaterial(unitInnerR, unitOuterR, halfSpan, PALETTE.attack, sharedUniforms);
   const attackArc = new THREE.Mesh(
-    new THREE.RingGeometry(attackInnerR, attackCfg.range, 28, 1, -Math.PI / 2 - arcRad / 2, arcRad),
+    new THREE.RingGeometry(unitInnerR, unitOuterR, 52, 5, -Math.PI / 2 - halfSpan, halfSpan * 2),
     attackMat,
   );
   attackArc.rotation.x = -Math.PI / 2;
-  attackArc.position.y = 0.06;
+  attackArc.position.y = 0.04;
+  attackArc.renderOrder = 3;
   attackPivot.add(attackArc);
+  attackPivot.visible = false;
   scene.add(attackPivot);
+
+  // Vệt ánh lửa sượt sát mặt sàn đồng bộ cùng nhát chém để đọc rõ tầm đánh 1,8 m.
+  const floorSlashMat = createAttackArcMaterial(0.32, 1.0, halfSpan * 0.92, 0xff7b24, sharedUniforms);
+  const floorSlashArc = new THREE.Mesh(
+    new THREE.RingGeometry(0.32, 1.0, 40, 2, -Math.PI / 2 - halfSpan * 0.92, halfSpan * 1.84),
+    floorSlashMat,
+  );
+  floorSlashArc.rotation.x = -Math.PI / 2;
+  floorSlashArc.scale.set(1, 1, 0.08);
+  floorSlashArc.position.y = 0.03;
+  floorSlashArc.renderOrder = 2;
+  attackPivot.add(floorSlashArc);
+
+  const slashAnim = {
+    active: false,
+    age: 0,
+    // Cả vệt lửa uốn lượn gói gọn trong 0.26s (< 0.35s hồi đòn), quét chính trong 0.12s đầu!
+    duration: 0.26,
+    direction: 1.0,
+    range: attackCfg.range,
+  };
 
   // Vòng sóng chiêu bùng sáng.
   const burstMat = createBurstRingMaterial(PALETTE.burst);
@@ -148,7 +184,6 @@ export function createRenderer(canvas, initialState) {
 
   /** Phản ứng với sự kiện từ stepGame. */
   function handleEvents(events) {
-    enemyRenderer.handleEvents(events);
     for (let i = 0; i < events.length; i++) {
       const e = events[i];
       if (e.type === 'lightBurst') {
@@ -157,12 +192,28 @@ export function createRenderer(canvas, initialState) {
         burstAnim.x = e.pos.x;
         burstAnim.z = e.pos.z;
         burstSpentThisFrame = true;
+        triggerCameraShake(0.09, 0.20);
       } else if (e.type === 'attack') {
+        // Đảo xen kẽ 2 biến thể chém phải -> trái (+1) và trái -> phải (-1).
+        playerRig.slashVariant = 1 - playerRig.slashVariant;
         playerRig.pendingAttackRestart = true;
+
+        slashAnim.active = true;
+        slashAnim.age = 0;
+        slashAnim.direction = playerRig.slashVariant === 0 ? 1.0 : -1.0;
+        slashAnim.range = e.range || attackCfg.range;
       } else if (e.type === 'dash') {
         playerRig.pendingDashRestart = true;
+        if (e.dir) {
+          playerRig.dashYaw = Math.atan2(e.dir.x, e.dir.z);
+          playerRig.hasDashYaw = true;
+        } else {
+          playerRig.hasDashYaw = false;
+        }
+        playerRig.ghostEmitTimer = 0;
       }
     }
+    enemyRenderer.handleEvents(events, slashAnim.direction);
   }
 
   /**
@@ -181,22 +232,32 @@ export function createRenderer(canvas, initialState) {
     const x = p.prevPos.x + (p.pos.x - p.prevPos.x) * alpha;
     const z = p.prevPos.z + (p.pos.z - p.prevPos.z) * alpha;
     playerRig.group.position.set(x, 0, z);
-    playerRig.group.rotation.y = p.facing;
+    // Khi đang lướt Ảnh Bộ (0.15s), xoay thân về hướng lướt để nghiêng và kéo giãn đúng phương chuyển động.
+    const activeYaw = p.dash.time > 0 && playerRig.hasDashYaw ? playerRig.dashYaw : p.facing;
+    playerRig.group.rotation.y = activeYaw;
 
     // Nhận biết mất ánh sáng do trúng đòn (không phải do tự dùng chiêu lightBurst) để bật animation hit.
     const curLightVal = state.light.value;
     if (curLightVal < prevLightValue - 0.5 && !burstSpentThisFrame && state.status === 'playing') {
-      playerRig.hitHoldTimer = 0.28;
+      playerRig.hitHoldTimer = 0.25;
       playerRig.pendingHitRestart = true;
+      triggerCameraShake(0.11, 0.18);
     } else if (curLightVal > prevLightValue + 1.0) {
-      // Khôi phục khi bắt đầu lượt mới (ví dụ nhấn R).
       playerRig.hitHoldTimer = 0;
     }
     prevLightValue = curLightVal;
     burstSpentThisFrame = false;
 
-    // 2. Chọn và cập nhật animation theo state.player (moving, dash.time, attack.time) và state.status.
-    updatePlayerAnimation(playerRig, state, frameDt);
+    // 2. Chọn và cập nhật animation + co giãn (squash & stretch) + vệt bóng mờ Ảnh Bộ.
+    updatePlayerAnimation(playerRig, state, frameDt, x, z);
+    updateDashAfterimages(playerRig, frameDt);
+
+    // Nhấp nháy nhẹ nhân vật khi đang miễn sát thương sau khi trúng đòn (state.player.invulnerable > 0).
+    if (p.invulnerable > 0 && p.dash.time <= 0 && state.status === 'playing') {
+      playerRig.motionPivot.visible = Math.sin(elapsedTime * 38.0) > -0.25;
+    } else {
+      playerRig.motionPivot.visible = true;
+    }
 
     // Cập nhật ma trận thế giới để lấy đúng toạ độ thực của tâm đèn lồng.
     playerRig.group.updateMatrixWorld(true);
@@ -225,15 +286,34 @@ export function createRenderer(canvas, initialState) {
     applyFlameColor(sharedUniforms.uLightColor.value, flickerOut.warmth);
     syncArenaBounds(arenaRig, state.arena, sharedUniforms);
 
-    // Cập nhật quái, Boss, đạn, ô lửa và hiệu ứng sau khi uLightPos đã có toạ độ mới nhất.
+    // Cập nhật quái, Boss, đạn, ô lửa, khói tan biến và hiệu ứng sau khi uLightPos đã cập nhật.
     enemyRenderer.update(state, alpha, frameDt, elapsedTime);
 
-    // 5. Vệt chém lửa.
-    attackPivot.position.set(x, 0, z);
-    attackPivot.rotation.y = p.facing;
-    const attackDur = state.data.player.attack.duration;
-    attackMat.uniforms.uProgress.value =
-      p.attack.time > 0 && attackDur > 0 ? p.attack.time / attackDur : 0;
+    // 5. Vệt lửa Hỏa Trảm uốn cong theo chiều chém trái/phải.
+    if (slashAnim.active) {
+      slashAnim.age += frameDt;
+      const swingDur = Math.min(0.27, (state.data?.player?.attack?.cooldown ?? 0.35) * 0.80);
+      const phase = slashAnim.age / Math.max(0.16, swingDur);
+      if (phase >= 1) {
+        slashAnim.active = false;
+        attackPivot.visible = false;
+        attackMat.uniforms.uSwingPhase.value = 0;
+        floorSlashMat.uniforms.uSwingPhase.value = 0;
+      } else {
+        attackPivot.visible = true;
+        attackPivot.position.set(x, 0, z);
+        attackPivot.rotation.y = p.facing;
+        const rScale = state.data?.player?.attack?.range ?? slashAnim.range;
+        attackPivot.scale.set(rScale, 1, rScale);
+
+        attackMat.uniforms.uDirection.value = slashAnim.direction;
+        attackMat.uniforms.uSwingPhase.value = phase;
+        floorSlashMat.uniforms.uDirection.value = slashAnim.direction;
+        floorSlashMat.uniforms.uSwingPhase.value = phase;
+      }
+    } else {
+      attackPivot.visible = false;
+    }
 
     // 6. Vòng bùng sáng và ánh sáng lan toả trên sàn/tường.
     const burstT = burstAnim.start >= 0 ? (elapsedTime - burstAnim.start) / burstAnim.duration : -1;
@@ -254,9 +334,25 @@ export function createRenderer(canvas, initialState) {
       sharedUniforms.uBurstIntensity.value = 0;
     }
 
-    // 7. Camera nhìn chéo 45 độ bám theo nhân vật; quầng sáng đèn lồng luôn hướng về camera.
-    lookTarget.set(x, 0.5, z);
-    camera.position.set(x + CAMERA_OFFSET.x, CAMERA_OFFSET.y, z + CAMERA_OFFSET.z);
+    // 7. Camera nhìn chéo 45 độ bám theo nhân vật + rung nhẹ tắt dần khi Boss đập đất / nổ.
+    let shakeX = 0;
+    let shakeY = 0;
+    let shakeZ = 0;
+    if (camShake.timer > 0) {
+      camShake.timer = Math.max(0, camShake.timer - frameDt);
+      const decay = camShake.timer / Math.max(0.01, camShake.duration);
+      const curAmp = camShake.amp * decay * decay;
+      shakeX = Math.sin(elapsedTime * 52.0) * curAmp;
+      shakeY = Math.cos(elapsedTime * 67.0) * curAmp * 0.75;
+      shakeZ = Math.sin(elapsedTime * 43.0 + 1.4) * curAmp;
+    }
+
+    lookTarget.set(x + shakeX * 0.6, 0.5 + shakeY * 0.5, z + shakeZ * 0.6);
+    camera.position.set(
+      x + CAMERA_OFFSET.x + shakeX,
+      CAMERA_OFFSET.y + shakeY,
+      z + CAMERA_OFFSET.z + shakeZ,
+    );
     camera.lookAt(lookTarget);
 
     // Đặt quầng sáng ngay tại lõi lửa đèn lồng và nhích nhẹ về phía camera để khung sắt không che khuất.
@@ -277,17 +373,16 @@ export function createRenderer(canvas, initialState) {
     return { drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
   }
 
-  // scene và sharedUniforms: để hình tạm của quái (src/debug/placeholders.js) dùng chung vùng sáng đèn lồng
-  // cho tới khi Gemini làm model quái thật (T08). Xem docs/HANDOFF.md.
   return { render, resize, handleEvents, groundPointFromNdc, info, scene, sharedUniforms };
 }
 
 /**
- * Khởi tạo cụm nhân vật người giữ đèn và nạp bất đồng bộ model keeper.glb nén Draco.
- * Tái sử dụng createToonLanternMaterial và attachOutline cho toàn bộ các phần áo choàng, mũ trùm, lồng đèn.
+ * Khởi tạo cụm nhân vật người giữ đèn, nạp keeper.glb nén Draco và chuẩn bị pool bóng mờ Ảnh Bộ.
  */
 function buildPlayerRig(scene, sharedUniforms, charOutlineMat, cageOutlineMat) {
   const group = new THREE.Group();
+  const motionPivot = new THREE.Group();
+  group.add(motionPivot);
 
   // Bóng tiếp xúc mềm dưới chân nhân vật.
   const shadowMesh = new THREE.Mesh(
@@ -298,16 +393,15 @@ function buildPlayerRig(scene, sharedUniforms, charOutlineMat, cageOutlineMat) {
   shadowMesh.position.y = 0.015;
   group.add(shadowMesh);
 
-  // Neo tâm đèn dự phòng đúng vị trí tay phải trước khi file .glb giải mã xong (~vài ms đầu).
+  // Neo tâm đèn dự phòng đúng vị trí tay phải trước khi file .glb giải mã xong.
   const fallbackAnchor = new THREE.Object3D();
   fallbackAnchor.position.set(
     DEFAULT_LANTERN_OFFSET.x,
     DEFAULT_LANTERN_OFFSET.y,
     DEFAULT_LANTERN_OFFSET.z,
   );
-  group.add(fallbackAnchor);
+  motionPivot.add(fallbackAnchor);
 
-  // Quầng sáng mềm lớn và rực hơn quanh lõi lửa để đèn lồng luôn là điểm nhấn nổi bật nhất từ trên cao.
   const halo = new THREE.Mesh(
     new THREE.PlaneGeometry(1.45, 1.45),
     createLanternHaloMaterial(sharedUniforms),
@@ -315,7 +409,22 @@ function buildPlayerRig(scene, sharedUniforms, charOutlineMat, cageOutlineMat) {
   halo.renderOrder = 3;
   scene.add(halo);
 
-  // Vật liệu toon 3 bậc sáng tái sử dụng cho từng mảng màu của nhân vật.
+  // Pool 5 vệt bóng mờ phía sau khi lướt Ảnh Bộ (0 draw call khi ẩn).
+  const dashGhosts = [];
+  for (let i = 0; i < DASH_GHOST_COUNT; i++) {
+    const ghostGroup = new THREE.Group();
+    ghostGroup.visible = false;
+    ghostGroup.renderOrder = 2;
+    scene.add(ghostGroup);
+    dashGhosts.push({
+      group: ghostGroup,
+      mat: createAfterimageMaterial(),
+      active: false,
+      age: 0,
+      life: 0.22,
+    });
+  }
+
   const cloakMat = createToonLanternMaterial(
     { color: PALETTE.playerCloak, lightHeightBias: 0.28, rimStrength: 0.78 },
     sharedUniforms,
@@ -346,10 +455,19 @@ function buildPlayerRig(scene, sharedUniforms, charOutlineMat, cageOutlineMat) {
 
   const rig = {
     group,
+    motionPivot,
     shadowMesh,
     fallbackAnchor,
     lanternBone: null,
     halo,
+    dashGhosts,
+    ghostCursor: 0,
+    ghostEmitTimer: 0,
+    dashYaw: 0,
+    hasDashYaw: false,
+    dashLandingTimer: 0,
+    wasDashing: false,
+    slashVariant: 1, // Đảo ngay từ nhát đầu tiên thành 0 ('attack' phải -> trái), nhát sau 1 ('attack_alt' trái -> phải)
     mixer: null,
     actions: Object.create(null),
     clipDurations: Object.create(null),
@@ -369,18 +487,32 @@ function buildPlayerRig(scene, sharedUniforms, charOutlineMat, cageOutlineMat) {
     (gltf) => {
       const modelRoot = gltf.scene;
 
-      // Gom mesh trước rồi mới xử lý: attachOutline thêm mesh viền làm con,
-      // nếu xử lý ngay trong traverse thì sẽ gắn viền cho cả viền, đệ quy vô hạn.
       const meshes = [];
       modelRoot.traverse((node) => {
         if (node.isMesh) meshes.push(node);
       });
+
+      // Tạo hình bóng áo choàng + khăn vai tĩnh siêu nhẹ gắn sẵn vào pool bóng mờ Ảnh Bộ.
+      for (let g = 0; g < dashGhosts.length; g++) {
+        const slot = dashGhosts[g];
+        for (let m = 0; m < meshes.length; m++) {
+          const src = meshes[m];
+          const n = src.name || '';
+          if (n.includes('Cloak') || n.includes('Mantle') || n.includes('Trim')) {
+            const ghostPart = new THREE.Mesh(src.geometry, slot.mat);
+            ghostPart.rotation.x = 0.44;
+            ghostPart.scale.set(0.86, 0.86, 1.32);
+            ghostPart.position.set(0, 0.04, -0.10);
+            slot.group.add(ghostPart);
+          }
+        }
+      }
+
       meshes.forEach((node) => {
         node.frustumCulled = false;
 
         const name = node.name || '';
         if (name.includes('Flame')) {
-          // Lõi lửa đèn lồng tự phát sáng rực, không bọc viền đen để nhìn sáng rõ từ trên cao.
           node.material = flameMat;
           node.renderOrder = 1;
           return;
@@ -413,12 +545,9 @@ function buildPlayerRig(scene, sharedUniforms, charOutlineMat, cageOutlineMat) {
         attachOutline(node, charOutlineMat);
       });
 
-      // Lấy xương tâm lõi lửa đèn lồng để vùng sáng luôn khớp vị trí đèn thực tế.
       rig.lanternBone = modelRoot.getObjectByName('lantern_core') || null;
+      motionPivot.add(modelRoot);
 
-      group.add(modelRoot);
-
-      // Thiết lập AnimationMixer cho 6 clip chuẩn: idle, run, attack, dash, hit, death.
       const mixer = new THREE.AnimationMixer(modelRoot);
       for (let i = 0; i < gltf.animations.length; i++) {
         const clip = gltf.animations[i];
@@ -443,6 +572,36 @@ function buildPlayerRig(scene, sharedUniforms, charOutlineMat, cageOutlineMat) {
   );
 
   return rig;
+}
+
+function spawnDashAfterimage(rig, x, z, yaw) {
+  const slot = rig.dashGhosts[rig.ghostCursor];
+  rig.ghostCursor = (rig.ghostCursor + 1) % rig.dashGhosts.length;
+  slot.active = true;
+  slot.age = 0;
+  slot.life = 0.22;
+  slot.group.position.set(x, 0, z);
+  slot.group.rotation.set(0, yaw, 0);
+  slot.mat.uniforms.uOpacity.value = 0.62;
+  slot.group.visible = true;
+}
+
+function updateDashAfterimages(rig, frameDt) {
+  for (let i = 0; i < rig.dashGhosts.length; i++) {
+    const slot = rig.dashGhosts[i];
+    if (!slot.active) continue;
+    slot.age += frameDt;
+    if (slot.age >= slot.life) {
+      slot.active = false;
+      slot.group.visible = false;
+      slot.mat.uniforms.uOpacity.value = 0;
+      continue;
+    }
+    const remain = 1 - slot.age / slot.life;
+    slot.mat.uniforms.uOpacity.value = 0.62 * remain * remain;
+    const shrink = 0.90 + 0.10 * remain;
+    slot.group.scale.set(shrink, shrink, shrink + (1 - remain) * 0.18);
+  }
 }
 
 /**
@@ -472,17 +631,15 @@ function playClip(rig, nextName, fadeDuration, forceRestart) {
 }
 
 /**
- * Chọn animation theo state.player (moving, dash.time, attack.time) và trạng thái lượt chơi.
+ * Chọn animation theo state.player + áp dụng nguyên tắc co giãn (squash & stretch) cho Ảnh Bộ / Hỏa Trảm.
  */
-function updatePlayerAnimation(rig, state, frameDt) {
-  if (!rig.mixer) return;
-
+function updatePlayerAnimation(rig, state, frameDt, worldX, worldZ) {
   const p = state.player;
   rig.attackHoldTimer = Math.max(0, rig.attackHoldTimer - frameDt);
   rig.dashHoldTimer = Math.max(0, rig.dashHoldTimer - frameDt);
   rig.hitHoldTimer = Math.max(0, rig.hitHoldTimer - frameDt);
+  rig.dashLandingTimer = Math.max(0, rig.dashLandingTimer - frameDt);
 
-  // Phát hiện thời điểm bắt đầu vung đòn hoặc lướt mới ngay cả khi frame skip giữa các bước logic.
   const startedAttack = rig.pendingAttackRestart || p.attack.time > rig.prevAttackTime + 1e-4;
   const startedDash = rig.pendingDashRestart || p.dash.time > rig.prevDashTime + 1e-4;
   rig.prevAttackTime = p.attack.time;
@@ -490,47 +647,91 @@ function updatePlayerAnimation(rig, state, frameDt) {
   rig.pendingAttackRestart = false;
   rig.pendingDashRestart = false;
 
+  const dashCfgDur = state.data?.player?.dash?.duration ?? 0.15;
+  const attackCooldown = state.data?.player?.attack?.cooldown ?? 0.35;
+
   if (startedDash) {
-    const dashCfgDur = state.data?.player?.dash?.duration ?? 0.15;
-    rig.dashHoldTimer = Math.max(dashCfgDur + 0.08, 0.22);
+    rig.dashHoldTimer = dashCfgDur + 0.05;
+    const activeYaw = rig.hasDashYaw ? rig.dashYaw : p.facing;
+    spawnDashAfterimage(rig, worldX, worldZ, activeYaw);
+    rig.ghostEmitTimer = 0.032;
   }
   if (startedAttack) {
-    const attackCooldown = state.data?.player?.attack?.cooldown ?? 0.35;
-    rig.attackHoldTimer = Math.min(0.28, attackCooldown * 0.82);
+    // Tổng động tác dưới thời gian hồi đòn (0,35 giây), phần chém chính ~0,12 giây.
+    rig.attackHoldTimer = Math.min(0.32, attackCooldown * 0.92);
   }
+
+  // Biến dạng squash & stretch trên motionPivot cho Ảnh Bộ 0,15 giây + nhún đáp đất.
+  const isActivelyDashing = p.dash.time > 0;
+  if (isActivelyDashing) {
+    rig.wasDashing = true;
+    const dashProgress = 1 - Math.min(1, p.dash.time / Math.max(0.05, dashCfgDur));
+    const stretchEnv = Math.sin(Math.min(1, dashProgress * 1.15) * Math.PI);
+    // Nghiêng rạp người về trước và kéo dài thân dọc trục +z hướng lướt!
+    rig.motionPivot.rotation.x = 0.24 * (0.4 + 0.6 * stretchEnv);
+    rig.motionPivot.scale.set(
+      1 - 0.15 * stretchEnv,
+      1 - 0.16 * stretchEnv,
+      1 + 0.32 * stretchEnv,
+    );
+
+    rig.ghostEmitTimer -= frameDt;
+    if (rig.ghostEmitTimer <= 0) {
+      rig.ghostEmitTimer = 0.032;
+      const activeYaw = rig.hasDashYaw ? rig.dashYaw : p.facing;
+      spawnDashAfterimage(rig, worldX, worldZ, activeYaw);
+    }
+  } else {
+    if (rig.wasDashing) {
+      rig.wasDashing = false;
+      rig.dashLandingTimer = 0.08;
+    }
+    rig.motionPivot.rotation.x = 0;
+    if (rig.dashLandingTimer > 0) {
+      const k = rig.dashLandingTimer / 0.08;
+      rig.motionPivot.scale.set(1 + 0.12 * k, 1 - 0.12 * k, 1 + 0.10 * k);
+    } else {
+      rig.motionPivot.scale.set(1, 1, 1);
+    }
+  }
+
+  if (!rig.mixer) return;
 
   // 1. Thua cuộc (hết ánh sáng) -> death.
   if (state.status === 'lost') {
     rig.pendingHitRestart = false;
     if (rig.actions.death) {
       rig.actions.death.timeScale = 1.0;
-      playClip(rig, 'death', 0.14, false);
+      playClip(rig, 'death', 0.12, false);
     }
     rig.mixer.update(frameDt);
     return;
   }
 
-  // 2. Đang lướt (state.player.dash.time > 0) -> dash.
-  if (p.dash.time > 0 || rig.dashHoldTimer > 0) {
+  // 2. Đang lướt Ảnh Bộ (0,15 giây) -> dash.
+  if (isActivelyDashing || rig.dashHoldTimer > 0) {
     rig.pendingHitRestart = false;
     if (rig.actions.dash) {
-      const clipDur = rig.clipDurations.dash || 0.43;
-      const targetDur = Math.max(0.2, (state.data?.player?.dash?.duration ?? 0.15) + 0.08);
+      const clipDur = rig.clipDurations.dash || 0.217;
+      const targetDur = Math.max(0.16, dashCfgDur + 0.05);
       rig.actions.dash.timeScale = clipDur / targetDur;
-      playClip(rig, 'dash', 0.05, startedDash);
+      playClip(rig, 'dash', 0.03, startedDash);
     }
     rig.mixer.update(frameDt);
     return;
   }
 
-  // 3. Đang vung đòn (state.player.attack.time > 0) -> attack.
+  // 3. Đang vung Hỏa Trảm: xen kẽ biến thể chém phải -> trái ('attack') và trái -> phải ('attack_alt').
   if (p.attack.time > 0 || rig.attackHoldTimer > 0) {
     rig.pendingHitRestart = false;
-    if (rig.actions.attack) {
-      const clipDur = rig.clipDurations.attack || 0.47;
-      const swingWindow = Math.min(0.28, (state.data?.player?.attack?.cooldown ?? 0.35) * 0.82);
-      rig.actions.attack.timeScale = clipDur / Math.max(0.2, swingWindow);
-      playClip(rig, 'attack', 0.05, startedAttack);
+    const slashClip =
+      rig.slashVariant === 1 && rig.actions.attack_alt ? 'attack_alt' : 'attack';
+    const action = rig.actions[slashClip];
+    if (action) {
+      const clipDur = rig.clipDurations[slashClip] || 0.333;
+      const swingWindow = Math.min(0.32, attackCooldown * 0.92);
+      action.timeScale = clipDur / Math.max(0.18, swingWindow);
+      playClip(rig, slashClip, 0.03, startedAttack);
     }
     rig.mixer.update(frameDt);
     return;
@@ -540,21 +741,21 @@ function updatePlayerAnimation(rig, state, frameDt) {
   if (rig.hitHoldTimer > 0 && rig.actions.hit) {
     const restartHit = rig.pendingHitRestart;
     rig.pendingHitRestart = false;
-    const clipDur = rig.clipDurations.hit || 0.43;
-    rig.actions.hit.timeScale = clipDur / 0.28;
-    playClip(rig, 'hit', 0.05, restartHit);
+    const clipDur = rig.clipDurations.hit || 0.25;
+    rig.actions.hit.timeScale = clipDur / 0.25;
+    playClip(rig, 'hit', 0.04, restartHit);
     rig.mixer.update(frameDt);
     return;
   }
   rig.pendingHitRestart = false;
 
-  // 5. Di chuyển (state.player.moving) -> run, đứng yên -> idle.
+  // 5. Di chuyển -> run, đứng yên -> idle.
   if (p.moving) {
-    if (rig.actions.run) rig.actions.run.timeScale = 1.15;
-    playClip(rig, 'run', 0.12, false);
+    if (rig.actions.run) rig.actions.run.timeScale = 1.05;
+    playClip(rig, 'run', 0.10, false);
   } else {
     if (rig.actions.idle) rig.actions.idle.timeScale = 1.0;
-    playClip(rig, 'idle', 0.16, false);
+    playClip(rig, 'idle', 0.14, false);
   }
 
   rig.mixer.update(frameDt);

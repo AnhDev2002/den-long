@@ -356,3 +356,85 @@ export function createFireHazardMaterial(sharedUniforms) {
   bindSharedUniforms(mat, sharedUniforms, ['uTime']);
   return mat;
 }
+
+const SMOKE_VERTEX = /* glsl */ `
+varying vec3 vNormalDir;
+varying vec3 vViewDir;
+varying vec3 vColor;
+varying float vCamDist;
+
+void main() {
+  #ifdef USE_INSTANCING_COLOR
+    vColor = instanceColor;
+  #else
+    vColor = vec3(0.45, 0.32, 0.65);
+  #endif
+
+  vec4 localPos = vec4(position, 1.0);
+  vec3 localNorm = normal;
+  #ifdef USE_INSTANCING
+    localPos = instanceMatrix * localPos;
+    localNorm = mat3(instanceMatrix) * localNorm;
+  #endif
+
+  vec4 worldPos = modelMatrix * localPos;
+  vNormalDir = normalize(mat3(modelMatrix) * localNorm);
+  vViewDir = normalize(cameraPosition - worldPos.xyz);
+
+  vec4 mvPos = viewMatrix * worldPos;
+  vCamDist = -mvPos.z;
+  gl_Position = projectionMatrix * mvPos;
+}
+`;
+
+const SMOKE_FRAGMENT = /* glsl */ `
+uniform vec3 uDarknessColor;
+uniform float uFogNear;
+uniform float uFogFar;
+
+varying vec3 vNormalDir;
+varying vec3 vViewDir;
+varying vec3 vColor;
+varying float vCamDist;
+
+void main() {
+  // Độ sáng lưu trong độ lớn vColor để mỗi cụm khói tự mờ dần độc lập mà chỉ tốn 1 draw call InstancedMesh!
+  float alphaLife = clamp(max(max(vColor.r, vColor.g), vColor.b), 0.0, 1.0);
+  if (alphaLife <= 0.01) discard;
+
+  vec3 normTint = vColor / max(0.001, alphaLife);
+  float ndv = clamp(dot(normalize(vNormalDir), normalize(vViewDir)), 0.0, 1.0);
+  float softPuff = pow(ndv, 0.85);
+  float topHighlight = smoothstep(-0.2, 0.85, normalize(vNormalDir).y);
+
+  // Thân khói tím than sẫm viền sương mờ theo phong cách toon.
+  vec3 darkAsh = vec3(0.07, 0.045, 0.11);
+  vec3 wispRim = normTint * (0.48 + 0.42 * topHighlight);
+  vec3 col = mix(darkAsh, wispRim, clamp((1.0 - ndv) * 0.65 + topHighlight * 0.45, 0.0, 1.0));
+
+  float fogFactor = smoothstep(uFogNear, uFogFar, vCamDist);
+  col = mix(col, uDarknessColor, fogFactor);
+
+  float alpha = softPuff * alphaLife * 0.78;
+  gl_FragColor = vec4(col, alpha);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+/** Vật liệu đám khói toon tối bốc lên khi quái chết tan biến (hỗ trợ InstancedMesh + instanceColor). */
+export function createSmokePuffMaterial(sharedUniforms) {
+  const mat = new THREE.ShaderMaterial({
+    vertexShader: SMOKE_VERTEX,
+    fragmentShader: SMOKE_FRAGMENT,
+    transparent: true,
+    depthWrite: false,
+    uniforms: {
+      uDarknessColor: { value: sharedUniforms.uDarknessColor.value },
+      uFogNear: { value: sharedUniforms.uFogNear.value },
+      uFogFar: { value: sharedUniforms.uFogFar.value },
+    },
+  });
+  bindSharedUniforms(mat, sharedUniforms, ['uDarknessColor', 'uFogNear', 'uFogFar']);
+  return mat;
+}
