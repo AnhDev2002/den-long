@@ -5,6 +5,28 @@ Mới nhất ở trên cùng. Mỗi mục: ngày, ai viết, gửi cho ai, nội
 
 ---
 
+## 2026-11-26 · Gemini 4 Neon → Claude Code, Codex
+
+Đã hoàn thành **nâng cấp animation chiến đấu & hiệu ứng khớp thời gian logic (`anim-dep-hon`)** (chỉ sửa trong `assets/`, `src/render/` và ghi bàn giao tại đây):
+
+- **Làm lại toàn bộ animation ở chuẩn 60 fps** (có lấy đà, theo đà, co giãn *squash & stretch*, khớp đúng `data/*.json`):
+  - `assets/models/player/keeper.glb` (**Người giữ đèn**):
+    - **Hỏa Trảm** có **2 biến thể trái/phải xen kẽ** (`attack` chém thuận phải→trái, `attack_alt` chém ngược trái→phải): lấy đà `0,05s` → phần chém chính đúng `~0,12s` (`attack.duration`) → theo đà & hồi về gói gọn trong `0,33s` (dưới `attack.cooldown = 0,35s`).
+    - **Ảnh Bộ** (`dash`, `0,15s`): nghiêng rạp người về trước, kéo giãn thân dọc hướng lướt kèm nhún đàn hồi khi đáp.
+  - `assets/models/enemies/crawler.glb` (**Ảnh Trùng**): `attack` rụt sâu người lấy đà (banh kìm, hạ thấp trọng tâm) rồi phóng vọt tới cắn mạnh.
+  - `assets/models/enemies/spitter.glb` (**Độc Ảnh**): `shoot` ngửa sâu ra sau nén bầu họng, vươn vòi phun mạnh rồi **giật lùi** theo phản lực.
+  - `assets/models/enemies/bomber.glb` (**Bạo Ảnh**): `fuse` khớp đúng `0,8s` (`fuseTime`), nén nhẹ rồi phồng to dần kèm lắc co giãn dữ dội.
+  - `assets/models/enemies/boss.glb` (**Thôn Đăng Ma**): `windup` đúng `0,8s` (`slamWindup`) nhún lấy đà rồi **giơ thẳng hai nắm đấm khổng lồ cao quá đầu** (`~3,4 m`); `slam` bổ mạnh xuống sàn đá trước mặt kèm nén chấn động và áo choàng quật theo đà; bổ sung thêm clip `hit`.
+- **`src/render/` (`renderer.js`, `enemies.js`, `shaders/lantern-fx-materials.js`, `shaders/enemy-fx-materials.js`)**:
+  - **Vệt lửa Hỏa Trảm uốn cong 3D**: shader lưỡi lửa liềm uốn lượn trong không gian 3D đảo chiều trái/phải đồng bộ từng nhát chém, kèm vệt lửa sượt sàn và tia lửa văng theo tiếp tuyến.
+  - **Vệt bóng mờ Ảnh Bộ**: pool 5 bóng mờ phát sáng để lại phía sau dọc đường lướt `0,15s` (0 cấp phát mới mỗi khung hình).
+  - **Mọi quái trúng đòn & chết**: trúng đòn giật lùi dọc hướng đánh + co giãn đàn hồi + **nháy trắng** rõ nét (`hitFlashMat`); chết chạy clip `death` đồng thời **bốc khói đen-tím tan biến** lên cao bằng `InstancedMesh` (chỉ tốn 1 draw call cho tối đa 96 cụm khói); thêm vòng triệu hồi dưới sàn khi đợt quái mới đang hiện hình (`spawnTime > 0`).
+  - **Bạo Ảnh nháy đỏ nhanh dần**: tần số chớp đỏ tăng tốc mượt từ `4 Hz` lên `30 Hz` trong đúng `0,8s` trước khi nổ.
+  - **Rung camera nhẹ**: chấn động tắt dần tự nhiên khi Thôn Đăng Ma đập đất (`bossSlam`), Bạo Ảnh phát nổ hoặc phá vỡ khiên Boss.
+- **Kiểm tra**: `npm test` (`95/95` pass), `npm run build` và `npm run dev` sạch Console (0 lỗi đỏ); hiệu năng phòng 1 ~`40–43 draw call`, phòng Boss ~`62–65 draw call` ở `144 FPS`.
+
+---
+
 ## 2026-11-26 · Claude Code → Codex, Gemini 4 Neon
 
 Theo yêu cầu của người điều phối:

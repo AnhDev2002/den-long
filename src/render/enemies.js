@@ -1,4 +1,4 @@
-// Hệ thống vẽ quái, Boss Người Nuốt Đèn, Cột Bóng Tối, đạn, ô lửa và hiệu ứng chiến đấu (T08).
+// Hệ thống vẽ quái, Thôn Đăng Ma (Boss), Trụ Hắc Ám, đạn, ô lửa, khói tan biến và hiệu ứng chiến đấu.
 // Quy tắc bất biến: chỉ ĐỌC state và events, không bao giờ sửa state,
 // tái sử dụng pool + InstancedMesh để không tạo rác (GC) trong vòng lặp vẽ.
 
@@ -14,9 +14,11 @@ import {
   createSelfLitMaterial,
   createBossShieldMaterial,
   createBossDrainMaterial,
+  createBossWindupDiscMaterial,
   createDangerTelegraphMaterial,
   createEnergyBeamMaterial,
   createFireHazardMaterial,
+  createSmokePuffMaterial,
 } from './shaders/index.js';
 
 // Khai báo tĩnh đường dẫn 5 model .glb nén Draco để Vite đóng gói chính xác khi npm run build.
@@ -29,26 +31,29 @@ const MODEL_URLS = Object.freeze({
 });
 
 // Các clip chạy một lần (không lặp vòng).
-const ONE_SHOT_CLIPS = new Set(['attack', 'shoot', 'hit', 'windup', 'slam', 'death']);
+const ONE_SHOT_CLIPS = new Set(['attack', 'shoot', 'hit', 'windup', 'slam', 'death', 'fuse']);
 
 const SPAWN_DURATION = 0.6;
 const MAX_SPARKS = 96;
+const MAX_SMOKE = 96;
 const MAX_ENEMY_PROJ = 64;
 const MAX_PLAYER_PROJ = 32;
-const MAX_WAVES = 14;
+const MAX_WAVES = 16;
 const MAX_BOMBER_RINGS = 8;
+const MAX_SPAWN_RINGS = 10;
 const MAX_BEAMS = 8;
 
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
 
 /**
- * Khởi tạo bộ vẽ quái, đạn, ô lửa và hiệu ứng sự kiện gắn vào scene của renderer.
+ * Khởi tạo bộ vẽ quái, đạn, ô lửa, khói chết và hiệu ứng sự kiện gắn vào scene của renderer.
  * @param {THREE.Scene} scene
  * @param {ReturnType<import('./shaders/index.js').createLanternUniforms>} sharedUniforms
  * @param {import('three/addons/loaders/GLTFLoader.js').GLTFLoader} gltfLoader
+ * @param {(amp: number, duration: number) => void} [onCameraShake]
  */
-export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
-  // 1. Tập vật liệu dùng chung (không nhân bản mỗi khung hình, giảm chuyển đổi chương trình shader).
+export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraShake) {
+  // 1. Tập vật liệu dùng chung.
   const enemyOutlineMat = createOutlineMaterial({ width: 0.024, color: PALETTE.outline }, sharedUniforms);
   const bossOutlineMat = createOutlineMaterial({ width: 0.034, color: PALETTE.outline }, sharedUniforms);
 
@@ -73,32 +78,35 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
     { color: 0x5ff5e6, rimColor: 0x24b8d6, intensity: 1.65, pulseAmp: 0.07, pulseSpeed: 4.5 },
     sharedUniforms,
   );
-  // Mắt Boss khi nổi giận (< 50% máu): ánh xanh ngọc pha sắc hồng tím dữ dội.
   const enragedEyeMat = createSelfLitMaterial(
     { color: 0x7afff0, rimColor: 0xff4ad8, intensity: 2.05, pulseAmp: 0.16, pulseSpeed: 12.0 },
     sharedUniforms,
   );
-  // Bóng Nổ khi châm ngòi (fuse >= 0): mắt & khe năng lượng chuyển ĐỎ rực, thân nóng đỏ nhấp nháy!
+
+  // Bạo Ảnh (bomber) khi châm ngòi (0,8 giây): nháy đỏ nhanh dần giữa trạng thái ủ đỏ và chớp đỏ trắng rực!
   const fuseEyeMat = createSelfLitMaterial(
-    { color: 0xff2e1a, rimColor: 0xffa62b, intensity: 2.35, pulseAmp: 0.28, pulseSpeed: 34.0 },
+    { color: 0xff2814, rimColor: 0xffe066, intensity: 2.45, pulseAmp: 0.12, pulseSpeed: 20.0 },
     sharedUniforms,
   );
-  const fuseBodyMat = createToonLanternMaterial(
-    { color: 0x7a1e2e, emissive: 0xff2b14, emissiveIntensity: 0.48, ambientOutside: 0.05, rimStrength: 1.0 },
+  const fuseDimBodyMat = createToonLanternMaterial(
+    { color: 0x691826, emissive: 0xcc1d10, emissiveIntensity: 0.35, ambientOutside: 0.04, rimStrength: 0.95 },
     sharedUniforms,
   );
-  const fuseAccentMat = createToonLanternMaterial(
-    { color: 0xb5352a, emissive: 0xff5924, emissiveIntensity: 0.65, ambientOutside: 0.05, rimStrength: 1.0 },
+  const fuseDimAccentMat = createToonLanternMaterial(
+    { color: 0x992822, emissive: 0xff3b18, emissiveIntensity: 0.45, ambientOutside: 0.04, rimStrength: 0.95 },
+    sharedUniforms,
+  );
+  const fuseStrobeMat = createSelfLitMaterial(
+    { color: 0xff381e, rimColor: 0xffcc66, intensity: 2.25, pulseAmp: 0.0, pulseSpeed: 1.0 },
     sharedUniforms,
   );
 
-  // Vật liệu nháy sáng trắng-vàng khi quái trúng đòn (hitTime > 0).
+  // Vật liệu nháy TRẮNG tinh rực rỡ khi mọi quái trúng đòn (hitTime > 0).
   const hitFlashMat = createSelfLitMaterial(
-    { color: 0xfff0c2, rimColor: 0xff9d42, intensity: 1.75, pulseAmp: 0.0, pulseSpeed: 1.0 },
+    { color: 0xffffff, rimColor: 0xffdfa0, intensity: 2.25, pulseAmp: 0.0, pulseSpeed: 1.0 },
     sharedUniforms,
   );
 
-  // Hốc tối nuốt ánh sáng ở ngực Boss + lõi Boss (bình thường tím thẫm, khi exposed phát sáng vàng-ngọc rực rỡ) + lõi tím Cột.
   const bossVoidMat = createSelfLitMaterial(
     { color: 0x030108, rimColor: 0x160829, intensity: 0.55, pulseAmp: 0.05, pulseSpeed: 3.0 },
     sharedUniforms,
@@ -121,7 +129,7 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
   const fallbackSphereGeo = new THREE.OctahedronGeometry(0.42, 1);
   const unitDiscGeo = new THREE.PlaneGeometry(2, 2);
 
-  // 2. Nạp bất đồng bộ 5 file .glb nén Draco, lưu template để nhân bản qua SkeletonUtils.
+  // 2. Nạp bất đồng bộ 5 file .glb nén Draco.
   const templates = Object.create(null);
   const rigPools = { crawler: [], spitter: [], bomber: [], boss: [], pillar: [] };
   const activeRigs = new Map();
@@ -132,7 +140,6 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
       url,
       (gltf) => {
         templates[type] = { scene: gltf.scene, animations: gltf.animations || [] };
-        // Nâng cấp ngay mọi rig đang hiển thị hoặc nằm trong pool được tạo trước khi .glb giải mã xong.
         for (const rig of activeRigs.values()) {
           if (rig.type === type && !rig.modelLoaded) attachTemplateToRig(rig, templates[type]);
         }
@@ -152,8 +159,7 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
     );
   }
 
-  // 3. Cụm hiệu ứng đặc trưng của Boss: khiên tím, vòng hút sáng, tia hút sáng, vòng ĐỎ gồng đập đất,
-  //    4 tia nối cột -> boss, và vòng sao choáng khi lộ điểm yếu (phase === 'exposed').
+  // 3. Cụm hiệu ứng đặc trưng của Thôn Đăng Ma (Boss).
   const bossShieldMat = createBossShieldMaterial(sharedUniforms);
   const bossShieldMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), bossShieldMat);
   bossShieldMesh.visible = false;
@@ -167,14 +173,13 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
   bossDrainMesh.renderOrder = 1;
   scene.add(bossDrainMesh);
 
-  const bossWindupMat = createDangerTelegraphMaterial(sharedUniforms);
+  const bossWindupMat = createBossWindupDiscMaterial();
   const bossWindupMesh = new THREE.Mesh(unitDiscGeo, bossWindupMat);
   bossWindupMesh.rotation.x = -Math.PI / 2;
   bossWindupMesh.visible = false;
-  bossWindupMesh.renderOrder = 2;
+  bossWindupMesh.renderOrder = 4;
   scene.add(bossWindupMesh);
 
-  // Vòng sao choáng quay quanh đầu Boss khi phase === 'exposed'.
   const stunHaloGroup = new THREE.Group();
   stunHaloGroup.visible = false;
   const stunStarGeo = new THREE.OctahedronGeometry(0.14, 0);
@@ -189,7 +194,6 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
   }
   scene.add(stunHaloGroup);
 
-  // Vòng sáng báo điểm yếu dưới chân Boss khi phase === 'exposed'.
   const exposedRingMat = createBurstRingMaterial(0x7affea);
   const exposedRingMesh = new THREE.Mesh(new THREE.RingGeometry(0.76, 1.0, 40), exposedRingMat);
   exposedRingMesh.rotation.x = -Math.PI / 2;
@@ -197,7 +201,6 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
   exposedRingMesh.renderOrder = 1;
   scene.add(exposedRingMesh);
 
-  // Tia nối 3D từ đỉnh Cột Bóng Tối tới Boss + tia rút sáng từ đèn lồng vào hốc ngực Boss.
   const beamGeo = new THREE.CylinderGeometry(0.055, 0.085, 1, 6, 1, true);
   const pillarBeamMat = createEnergyBeamMaterial(0x884dff, 0xe4c7ff, sharedUniforms);
   const pillarBeams = [];
@@ -215,7 +218,6 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
   siphonBeamMesh.renderOrder = 3;
   scene.add(siphonBeamMesh);
 
-  // Pool vòng cảnh báo ĐỎ trên sàn cho Bóng Nổ đang châm ngòi (fuse >= 0).
   const bomberRings = [];
   for (let i = 0; i < MAX_BOMBER_RINGS; i++) {
     const mat = createDangerTelegraphMaterial(sharedUniforms);
@@ -227,7 +229,20 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
     bomberRings.push({ mesh, mat });
   }
 
-  // 4. Đạn bằng InstancedMesh (chỉ tốn tối đa 3 draw call dù Boss bắn mưa đạn).
+  // Vòng ma trận dưới sàn khi đợt quái mới đang hiện hình (spawnTime > 0).
+  const spawnRingGeo = new THREE.RingGeometry(0.68, 1.0, 28);
+  const spawnRings = [];
+  for (let i = 0; i < MAX_SPAWN_RINGS; i++) {
+    const mat = createBurstRingMaterial(0x9b5cff);
+    const mesh = new THREE.Mesh(spawnRingGeo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.visible = false;
+    mesh.renderOrder = 1;
+    scene.add(mesh);
+    spawnRings.push({ mesh, mat });
+  }
+
+  // 4. Đạn bằng InstancedMesh (tối đa 3 draw call).
   const enemyBoltCoreGeo = new THREE.OctahedronGeometry(0.62, 1);
   const enemyBoltHaloGeo = new THREE.IcosahedronGeometry(1.12, 1);
   const enemyBoltCoreMat = new THREE.MeshBasicMaterial({ color: 0xe6d4ff });
@@ -251,7 +266,7 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
   scene.add(enemyProjHaloIM);
 
   const playerBoltGeo = new THREE.ConeGeometry(0.55, 2.4, 6);
-  playerBoltGeo.rotateX(Math.PI / 2); // Mũi nhọn hướng về +z
+  playerBoltGeo.rotateX(Math.PI / 2);
   const playerBoltMat = new THREE.MeshBasicMaterial({
     color: 0xffd470,
     transparent: true,
@@ -266,11 +281,11 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
   playerProjIM.renderOrder = 2;
   scene.add(playerProjIM);
 
-  // 5. Ô lửa Lướt Cháy (state.hazards) quản lý qua pool.
+  // 5. Ô lửa Lướt Cháy (state.hazards).
   const activeHazards = new Map();
   const hazardPool = [];
 
-  // 6. Hiệu ứng sự kiện chiến đấu: sóng xung kích mặt đất/không trung + hạt mảnh vỡ 3D InstancedMesh (1 draw call).
+  // 6. Sóng xung kích + Hạt tia lửa (1 draw call) + Đám khói tan biến khi quái chết (1 draw call).
   const waveGeo = new THREE.RingGeometry(0.72, 1.0, 44);
   const wavePool = [];
   const activeWaves = [];
@@ -322,7 +337,41 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
   }
   let sparkCursor = 0;
 
-  // Biến tạm dùng lại để tuyệt đối không cấp phát object trong vòng lặp render.
+  // Hệ thống khói tan biến (InstancedMesh duy nhất 1 draw call cho toàn bộ khói chết của quái!).
+  const smokeGeo = new THREE.IcosahedronGeometry(1, 1);
+  const smokeMat = createSmokePuffMaterial(sharedUniforms);
+  const smokeIM = new THREE.InstancedMesh(smokeGeo, smokeMat, MAX_SMOKE);
+  smokeIM.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  smokeIM.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_SMOKE * 3), 3);
+  smokeIM.instanceColor.setUsage(THREE.DynamicDrawUsage);
+  smokeIM.frustumCulled = false;
+  smokeIM.count = 0;
+  smokeIM.renderOrder = 2;
+  scene.add(smokeIM);
+
+  const smokePuffs = [];
+  for (let i = 0; i < MAX_SMOKE; i++) {
+    smokePuffs.push({
+      active: false,
+      x: 0,
+      y: 0,
+      z: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      startSize: 0.2,
+      endSize: 0.65,
+      age: 0,
+      life: 0.55,
+      spin: 0,
+      r: 0.55,
+      g: 0.38,
+      b: 0.85,
+    });
+  }
+  let smokeCursor = 0;
+
+  // Biến tạm dùng lại để không tạo rác mỗi khung hình.
   const tmpMat4 = new THREE.Matrix4();
   const tmpPos = new THREE.Vector3();
   const tmpPosB = new THREE.Vector3();
@@ -334,6 +383,8 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
 
   let syncStamp = 0;
   let shieldHitPulse = 0;
+  let bossWindupBlinkPhase = 0;
+  let bossIsWindingUp = false;
   let bossDefeatedFlag = false;
   let lastStateRef = null;
   let rngState = 0x9e3779b9;
@@ -451,15 +502,18 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
       attackTimer: 0,
       shootTimer: 0,
       hitTimer: 0,
+      hitRecoilTimer: 0,
       slamTimer: 0,
+      fuseBlinkPhase: 0,
       pendingAttack: false,
       pendingShoot: false,
       pendingHit: false,
       pendingSlam: false,
       deathTimer: 0,
       deathDuration: 0.52,
+      smokeEmitTimer: 0,
       lastSeenStamp: 0,
-      visualState: 0, // 0 = bình thường, 1 = trúng đòn, 2 = châm ngòi nổ
+      visualState: 0, // 0 = thường, 1 = nháy trắng trúng đòn, 2 = ủ đỏ châm ngòi, 3 = chớp đỏ rực châm ngòi
     };
 
     if (templates[type]) {
@@ -489,7 +543,9 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
     rig.attackTimer = 0;
     rig.shootTimer = 0;
     rig.hitTimer = 0;
+    rig.hitRecoilTimer = 0;
     rig.slamTimer = 0;
+    rig.fuseBlinkPhase = 0;
     rig.pendingAttack = false;
     rig.pendingShoot = false;
     rig.pendingHit = false;
@@ -516,16 +572,18 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
         if (mode === 1) {
           m.material = hitFlashMat;
         } else if (mode === 2) {
-          m.material = m.userData.isAccent ? fuseAccentMat : fuseBodyMat;
+          m.material = m.userData.isAccent ? fuseDimAccentMat : fuseDimBodyMat;
+        } else if (mode === 3) {
+          m.material = fuseStrobeMat;
         } else {
           m.material = m.userData.baseMat;
         }
       }
     }
 
-    // Mắt quái: đỏ rực khi Bóng Nổ châm ngòi, hồng-ngọc khi Boss nổi giận, xanh ngọc mặc định.
+    const isFusing = mode === 2 || mode === 3;
     const targetEyeMat =
-      mode === 2 ? fuseEyeMat : rig.type === 'boss' && bossEnraged ? enragedEyeMat : cyanEyeMat;
+      isFusing ? fuseEyeMat : rig.type === 'boss' && bossEnraged ? enragedEyeMat : cyanEyeMat;
     for (let i = 0; i < rig.eyeMeshes.length; i++) {
       if (rig.eyeMeshes[i].material !== targetEyeMat) {
         rig.eyeMeshes[i].material = targetEyeMat;
@@ -619,27 +677,55 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
     }
   }
 
+  /** Sinh các cụm khói tím than bốc cuồn cuộn lên cao khi quái chết tan thành khói. */
+  function spawnSmoke(x, y, z, count, spread, baseSize, hexTint) {
+    tmpColor.setHex(hexTint);
+    for (let i = 0; i < count; i++) {
+      const p = smokePuffs[smokeCursor];
+      smokeCursor = (smokeCursor + 1) % MAX_SMOKE;
+      const angle = fastRand() * Math.PI * 2;
+      const dist = fastRand() * spread;
+      p.active = true;
+      p.x = x + Math.cos(angle) * dist;
+      p.y = y + fastRand() * spread * 0.9;
+      p.z = z + Math.sin(angle) * dist;
+      p.vx = Math.cos(angle) * (0.4 + fastRand() * 1.1);
+      p.vz = Math.sin(angle) * (0.4 + fastRand() * 1.1);
+      p.vy = 1.45 + fastRand() * 2.1;
+      p.startSize = baseSize * (0.75 + fastRand() * 0.45);
+      p.endSize = p.startSize * (2.15 + fastRand() * 0.65);
+      p.age = 0;
+      p.life = 0.44 + fastRand() * 0.28;
+      p.spin = (fastRand() - 0.5) * 5.0;
+      p.r = Math.max(0.28, tmpColor.r);
+      p.g = Math.max(0.22, tmpColor.g);
+      p.b = Math.max(0.38, tmpColor.b);
+    }
+  }
+
   function startDyingClone(rig, x, z, isBoss) {
     rig.group.position.set(x, 0, z);
     rig.visualPivot.position.set(0, 0, 0);
     rig.visualPivot.scale.set(1, 1, 1);
     rig.shadowMesh.visible = false;
     rig.deathTimer = 0;
-    rig.deathDuration = isBoss ? 0.78 : 0.52;
+    rig.deathDuration = isBoss ? 0.80 : 0.50;
+    rig.smokeEmitTimer = 0.04;
     restoreRigMaterials(rig, 0, false, false);
 
     if (rig.actions.death) {
-      const clipDur = rig.clipDurations.death || 0.65;
-      playRigClip(rig, 'death', 0.05, true, clipDur / rig.deathDuration);
+      const clipDur = rig.clipDurations.death || 0.50;
+      playRigClip(rig, 'death', 0.04, true, clipDur / rig.deathDuration);
     }
     dyingRigs.push(rig);
   }
 
   /**
-   * Nhận mảng sự kiện từ stepGame để kích hoạt animation chiến đấu, giữ bản sao quái chết ~0.5s và nổ hiệu ứng.
+   * Nhận mảng sự kiện từ stepGame để kích hoạt animation chiến đấu, rung camera và khói tan biến.
    * @param {Array<object>} events
+   * @param {number} [slashDirection=1]
    */
-  function handleEvents(events) {
+  function handleEvents(events, slashDirection = 1) {
     for (let i = 0; i < events.length; i++) {
       const ev = events[i];
       switch (ev.type) {
@@ -647,16 +733,47 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
           clearTransientEffects();
           break;
         }
+        case 'attack': {
+          // Rải tia lửa bay uốn theo chiều vung Hỏa Trảm trái/phải của người giữ đèn.
+          if (ev.origin) {
+            const range = (ev.range || 1.8) * 0.82;
+            const half = ((ev.arcDegrees || 100) * Math.PI) / 360;
+            tmpColor.setHex(0xffb84d);
+            for (let k = 0; k < 7; k++) {
+              const frac = k / 6;
+              const a = ev.facing + (frac * 2 - 1) * half * slashDirection;
+              const r = range * (0.65 + 0.35 * Math.sin(frac * Math.PI));
+              const s = sparks[sparkCursor];
+              sparkCursor = (sparkCursor + 1) % MAX_SPARKS;
+              s.active = true;
+              s.x = ev.origin.x + Math.sin(a) * r;
+              s.y = 0.55 + Math.sin(frac * Math.PI) * 0.28;
+              s.z = ev.origin.z + Math.cos(a) * r;
+              const tangA = a + (Math.PI * 0.5) * slashDirection;
+              s.vx = Math.sin(tangA) * 3.4 + Math.sin(a) * 1.4;
+              s.vz = Math.cos(tangA) * 3.4 + Math.cos(a) * 1.4;
+              s.vy = 1.2 + fastRand() * 1.5;
+              s.gravity = 7.5;
+              s.size = 0.068;
+              s.age = 0;
+              s.life = 0.22 + fastRand() * 0.12;
+              s.r = tmpColor.r;
+              s.g = tmpColor.g;
+              s.b = tmpColor.b;
+            }
+          }
+          break;
+        }
         case 'enemyAttack': {
           const rig = activeRigs.get(ev.id);
           if (rig) {
-            rig.attackTimer = 0.36;
+            rig.attackTimer = 0.42;
             rig.pendingAttack = true;
           }
           if (ev.pos) {
-            const fxX = ev.pos.x + Math.sin(ev.facing ?? 0) * 0.45;
-            const fxZ = ev.pos.z + Math.cos(ev.facing ?? 0) * 0.45;
-            spawnSparks(fxX, 0.35, fxZ, 5, 0x9b6bff, 1.5, 3.2, 0.06, 0.24, 1.2, 6.0);
+            const fxX = ev.pos.x + Math.sin(ev.facing ?? 0) * 0.52;
+            const fxZ = ev.pos.z + Math.cos(ev.facing ?? 0) * 0.52;
+            spawnSparks(fxX, 0.35, fxZ, 6, 0x9b6bff, 1.8, 3.6, 0.065, 0.24, 1.4, 6.5);
           }
           break;
         }
@@ -664,16 +781,20 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
           if (ev.owner === 'enemy') {
             const rig = ev.id !== undefined ? activeRigs.get(ev.id) : null;
             if (rig) {
-              rig.shootTimer = 0.38;
+              rig.shootTimer = 0.48;
               rig.pendingShoot = true;
             }
             if (ev.pos) {
-              spawnSparks(ev.pos.x, 0.95, ev.pos.z, 5, 0x7df9ff, 1.2, 2.8, 0.055, 0.22, 0.8, 3.0);
+              spawnSparks(ev.pos.x, 0.98, ev.pos.z, 6, 0x7df9ff, 1.5, 3.2, 0.06, 0.24, 1.0, 3.5);
             }
           }
           break;
         }
         case 'fuseStarted': {
+          const rig = activeRigs.get(ev.id);
+          if (rig) {
+            rig.fuseBlinkPhase = 0;
+          }
           if (ev.pos) {
             spawnWave(ev.pos.x, 0.08, ev.pos.z, 0.25, 1.15, 0.28, 0xff3b24);
             spawnSparks(ev.pos.x, 0.55, ev.pos.z, 8, 0xff4b24, 1.6, 3.6, 0.065, 0.30, 2.4, 8.0);
@@ -683,13 +804,16 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
         case 'enemyDamaged': {
           const rig = activeRigs.get(ev.id);
           if (rig) {
-            rig.hitTimer = 0.24;
+            rig.hitTimer = 0.23;
+            rig.hitRecoilTimer = 0.22;
             rig.pendingHit = true;
           }
+          // Rung cực nhẹ (biên độ <= 0,02) chỉ khi đòn thực sự trúng quái, không rung khi chém hụt.
+          if (onCameraShake) onCameraShake(0.018, 0.08);
           if (ev.pos) {
             const hitY = rig?.type === 'boss' ? 1.35 : rig?.type === 'pillar' ? 1.2 : 0.55;
-            spawnSparks(ev.pos.x, hitY, ev.pos.z, 8, 0xffcf6e, 2.2, 5.2, 0.075, 0.28, 2.5, 11.0);
-            spawnWave(ev.pos.x, 0.07, ev.pos.z, 0.18, rig?.type === 'boss' ? 1.25 : 0.78, 0.20, 0xffb84d);
+            spawnSparks(ev.pos.x, hitY, ev.pos.z, 9, 0xfff0b8, 2.4, 5.6, 0.078, 0.26, 2.6, 11.0);
+            spawnWave(ev.pos.x, 0.07, ev.pos.z, 0.18, rig?.type === 'boss' ? 1.3 : 0.82, 0.18, 0xffd27a);
           }
           break;
         }
@@ -714,16 +838,26 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
           if (rig) {
             startDyingClone(rig, kx, kz, isBoss);
           }
+          // Bung đám khói đen-tím bốc lên ngay khoảnh khắc quái ngã xuống!
+          spawnSmoke(
+            kx,
+            isBoss ? 0.55 : 0.22,
+            kz,
+            isBoss ? 22 : 10,
+            isBoss ? 1.15 : 0.42,
+            isBoss ? 0.48 : 0.24,
+            isBoss ? 0xb980ff : 0x7c5ca8,
+          );
           spawnSparks(
             kx,
             isBoss ? 1.4 : 0.55,
             kz,
-            isBoss ? 28 : 11,
+            isBoss ? 26 : 9,
             isBoss ? 0xffe082 : ev.enemyType === 'pillar' ? 0xc28aff : 0x5ff5e6,
             1.8,
             isBoss ? 6.8 : 4.2,
-            isBoss ? 0.12 : 0.075,
-            isBoss ? 0.68 : 0.45,
+            isBoss ? 0.11 : 0.072,
+            isBoss ? 0.65 : 0.42,
             isBoss ? 4.2 : 2.8,
             5.5,
           );
@@ -733,32 +867,35 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
           break;
         }
         case 'explosion': {
-          // Bóng Nổ tự nổ: thu hồi ngay bản thể gốc và bung sóng nổ lớn + mảnh gai văng tung toé.
           const bomberRig = activeRigs.get(ev.id);
           if (bomberRig) {
             activeRigs.delete(ev.id);
             releaseRig(bomberRig);
           }
+          if (onCameraShake) onCameraShake(0.16, 0.26);
           if (ev.pos) {
             const r = ev.radius ?? 2.2;
             spawnWave(ev.pos.x, 0.08, ev.pos.z, 0.28, r, 0.38, 0xff4733);
             spawnWave(ev.pos.x, 0.14, ev.pos.z, 0.18, r * 0.82, 0.30, 0xc266ff);
+            spawnSmoke(ev.pos.x, 0.30, ev.pos.z, 14, 0.65, 0.32, 0xb8527a);
             spawnSparks(ev.pos.x, 0.48, ev.pos.z, 22, 0xff5a36, 3.2, 7.8, 0.10, 0.44, 3.8, 12.0);
-            spawnSparks(ev.pos.x, 0.52, ev.pos.z, 10, 0xc278ff, 2.0, 5.5, 0.085, 0.40, 3.0, 9.0);
           }
           break;
         }
         case 'bossSlam': {
           const bossRig = activeRigs.get(ev.id);
           if (bossRig) {
-            bossRig.slamTimer = 0.50;
+            bossRig.slamTimer = 0.58;
             bossRig.pendingSlam = true;
           }
+          // Rung camera đầm và rõ khi Thôn Đăng Ma nện hai nắm đấm khổng lồ xuống sàn đá!
+          if (onCameraShake) onCameraShake(0.28, 0.36);
           if (ev.pos) {
             const r = ev.radius ?? 2.6;
-            spawnWave(ev.pos.x, 0.08, ev.pos.z, 0.35, r, 0.42, 0xff4229);
-            spawnWave(ev.pos.x, 0.12, ev.pos.z, 0.22, r * 0.76, 0.32, 0xffaa44);
-            spawnSparks(ev.pos.x, 0.22, ev.pos.z, 24, 0xff5e36, 3.5, 8.2, 0.11, 0.46, 3.6, 13.5);
+            spawnWave(ev.pos.x, 0.08, ev.pos.z, 0.35, r, 0.44, 0xff4229);
+            spawnWave(ev.pos.x, 0.13, ev.pos.z, 0.22, r * 0.78, 0.34, 0xffb347);
+            spawnSmoke(ev.pos.x, 0.18, ev.pos.z, 14, 1.1, 0.34, 0x9c6288);
+            spawnSparks(ev.pos.x, 0.22, ev.pos.z, 26, 0xff5e36, 3.8, 8.6, 0.115, 0.48, 3.8, 13.5);
           }
           break;
         }
@@ -771,8 +908,8 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
           break;
         }
         case 'bossExposed': {
+          if (onCameraShake) onCameraShake(0.16, 0.26);
           if (ev.pos) {
-            // Khiên tím vỡ tan tành khi cột cuối cùng bị phá!
             spawnWave(ev.pos.x, 1.2, ev.pos.z, 1.2, 4.0, 0.48, 0x7affea);
             spawnSparks(ev.pos.x, 1.6, ev.pos.z, 24, 0xc694ff, 3.0, 7.2, 0.11, 0.52, 3.4, 8.5);
           }
@@ -796,14 +933,9 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
   }
 
   /**
-   * Cập nhật toàn bộ quái còn sống, bản sao quái đang tan biến, đặc trưng Boss, đạn, ô lửa và hạt mỗi khung hình.
-   * @param {object} state
-   * @param {number} alpha
-   * @param {number} frameDt
-   * @param {number} elapsedTime
+   * Cập nhật toàn bộ quái còn sống, bản sao quái đang tan thành khói, Boss, đạn, ô lửa và hạt.
    */
   function update(state, alpha, frameDt, elapsedTime) {
-    // Khởi động lại lượt chơi mới (nhấn R hoặc menu Chơi mới) -> xoá sạch cảnh cũ.
     if (lastStateRef !== null && state !== lastStateRef) {
       clearAll();
     }
@@ -815,12 +947,24 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
     const fuseCfgTime = state.data?.enemies?.bomber?.fuseTime ?? 0.8;
     const explosionCfgR = state.data?.enemies?.bomber?.explosionRadius ?? 2.2;
     let bomberRingIdx = 0;
+    let spawnRingIdx = 0;
     let liveBoss = null;
     let liveBossX = 0;
     let liveBossZ = 0;
 
-    // 1. Đồng bộ mọi quái còn sống trong state.enemies.
+    // Nhận diện trước trạng thái Boss đang gồng để làm mờ toàn bộ các vòng khác trong cảnh.
     const enemies = state.enemies;
+    bossIsWindingUp = false;
+    for (let i = 0; i < enemies.length; i++) {
+      const check = enemies[i];
+      if (check.type === 'boss' && check.spawnTime <= 0 && check.windup > 0) {
+        bossIsWindingUp = true;
+        break;
+      }
+    }
+    const otherRingsDim = bossIsWindingUp ? 0.18 : 1.0;
+
+    // 1. Đồng bộ mọi quái còn sống trong state.enemies.
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
       let rig = activeRigs.get(e.id);
@@ -829,33 +973,63 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
         activeRigs.set(e.id, rig);
       }
       rig.lastSeenStamp = syncStamp;
+      rig.hitRecoilTimer = Math.max(0, rig.hitRecoilTimer - frameDt);
 
       const ix = e.prevPos.x + (e.pos.x - e.prevPos.x) * alpha;
       const iz = e.prevPos.z + (e.pos.z - e.prevPos.z) * alpha;
       rig.group.position.set(ix, 0, iz);
       rig.group.rotation.y = e.facing;
 
-      // Hiệu ứng trồi lên từ mặt đất khi mới sinh (spawnTime: 0.6 -> 0).
-      const spawnRatio = e.spawnTime > 0 ? Math.max(0.05, 1 - e.spawnTime / SPAWN_DURATION) : 1;
-      const hitPulse = e.hitTime > 0 ? 1 + e.hitTime * 0.9 : 1;
+      // Hiệu ứng trồi lên từ mặt đất kèm vòng triệu hồi tím dưới sàn (spawnTime: 0.6 -> 0).
+      let spawnScaleX = 1;
+      let spawnScaleY = 1;
+      if (e.spawnTime > 0) {
+        const st = 1 - e.spawnTime / SPAWN_DURATION;
+        const clamped = Math.max(0.06, Math.min(1, st));
+        // Stretch dọc nhẹ khi trồi lên rồi nhún nhẹ vào vị trí.
+        spawnScaleX = clamped * (0.88 + 0.12 * clamped);
+        spawnScaleY = Math.min(1.08, clamped * 1.14);
+
+        if (spawnRingIdx < MAX_SPAWN_RINGS) {
+          const sr = spawnRings[spawnRingIdx++];
+          sr.mesh.visible = true;
+          sr.mesh.position.set(ix, 0.035, iz);
+          const ringR = (e.radius || 0.45) * (1.55 - 0.35 * clamped);
+          sr.mesh.scale.set(ringR, ringR, 1);
+          sr.mat.uniforms.uOpacity.value = 0.72 * (1 - clamped) * otherRingsDim;
+        }
+      }
 
       const isFusing = e.type === 'bomber' && e.fuse >= 0;
-      const isFlashingHit = e.hitTime > 0 && !isFusing;
+      const isFlashingHit = e.hitTime > 0;
       const bossExposed = e.type === 'boss' && e.phase === 'exposed';
       const bossEnraged = e.type === 'boss' && Boolean(e.enraged);
 
-      restoreRigMaterials(rig, isFusing ? 2 : isFlashingHit ? 1 : 0, bossExposed, bossEnraged);
-
       if (isFusing) {
-        // Bóng Nổ khi fuse >= 0: mắt đỏ rực, phồng to dần và rung dữ dội báo hiệu phải lướt né ngay!
+        // Bạo Ảnh châm ngòi đúng 0,8 giây: phồng dần + tần số nháy đỏ tăng vọt từ 4 Hz -> 30 Hz!
         const fuseProgress = Math.max(0, Math.min(1, 1 - e.fuse / Math.max(0.05, fuseCfgTime)));
-        const throb = Math.sin(elapsedTime * (36 + fuseProgress * 28)) * (0.06 + 0.06 * fuseProgress);
-        const swell = (1.0 + 0.34 * fuseProgress + throb) * spawnRatio;
-        const shakeAmp = 0.025 + 0.048 * fuseProgress;
-        const jx = Math.sin(elapsedTime * 59.0 + e.id * 3.1) * shakeAmp;
-        const jz = Math.cos(elapsedTime * 67.0 + e.id * 1.7) * shakeAmp;
+        const blinkFreqHz = 4.0 + fuseProgress * fuseProgress * 26.0;
+        rig.fuseBlinkPhase += frameDt * blinkFreqHz * Math.PI * 2;
+        const strobeOn = Math.sin(rig.fuseBlinkPhase) > 0;
+
+        restoreRigMaterials(
+          rig,
+          isFlashingHit ? 1 : strobeOn ? 3 : 2,
+          false,
+          false,
+        );
+
+        const baseSwell = 1.0 + 0.42 * Math.pow(fuseProgress, 1.15);
+        const wobble = Math.sin(rig.fuseBlinkPhase * 0.5) * (0.04 + 0.07 * fuseProgress);
+        const shakeAmp = 0.02 + 0.055 * fuseProgress;
+        const jx = Math.sin(elapsedTime * 61.0 + e.id * 3.1) * shakeAmp;
+        const jz = Math.cos(elapsedTime * 69.0 + e.id * 1.7) * shakeAmp;
         rig.visualPivot.position.set(jx, 0, jz);
-        rig.visualPivot.scale.set(swell, swell, swell);
+        rig.visualPivot.scale.set(
+          (baseSwell + wobble) * spawnScaleX,
+          (baseSwell - wobble * 0.75) * spawnScaleY,
+          (baseSwell + wobble) * spawnScaleX,
+        );
 
         if (bomberRingIdx < MAX_BOMBER_RINGS) {
           const br = bomberRings[bomberRingIdx++];
@@ -863,15 +1037,30 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
           br.mesh.position.set(ix, 0.045, iz);
           br.mesh.scale.set(explosionCfgR, explosionCfgR, 1);
           br.mat.uniforms.uProgress.value = fuseProgress;
-          br.mat.uniforms.uIntensity.value = 0.72;
+          br.mat.uniforms.uIntensity.value = (strobeOn ? 0.92 : 0.58) * otherRingsDim;
         }
       } else {
-        rig.visualPivot.position.set(0, 0, 0);
-        const s = spawnRatio * hitPulse;
-        rig.visualPivot.scale.set(s, s, s);
+        restoreRigMaterials(rig, isFlashingHit ? 1 : 0, bossExposed, bossEnraged);
+
+        // Giật lùi về sau (-z local) và co giãn đàn hồi (squash & stretch) khi trúng đòn!
+        if (rig.hitRecoilTimer > 0) {
+          const rt = rig.hitRecoilTimer / 0.22;
+          const recoilDist = rig.type === 'boss' ? 0.14 : rig.type === 'pillar' ? 0.06 : 0.22;
+          const backOffset = -Math.sin(rt * Math.PI) * recoilDist;
+          const sq = Math.sin(rt * Math.PI * 1.3) * (rig.type === 'boss' ? 0.10 : 0.18);
+          rig.visualPivot.position.set(0, 0, backOffset);
+          rig.visualPivot.scale.set(
+            spawnScaleX * (1 + sq),
+            spawnScaleY * (1 - sq * 0.85),
+            spawnScaleX * (1 - sq * 0.65),
+          );
+        } else {
+          rig.visualPivot.position.set(0, 0, 0);
+          rig.visualPivot.scale.set(spawnScaleX, spawnScaleY, spawnScaleX);
+        }
       }
 
-      updateEnemyAnimation(rig, e, state, frameDt, elapsedTime);
+      updateEnemyAnimation(rig, e, state, frameDt, elapsedTime, fuseCfgTime);
 
       if (e.type === 'boss') {
         liveBoss = e;
@@ -883,12 +1072,16 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
     for (let i = bomberRingIdx; i < MAX_BOMBER_RINGS; i++) {
       bomberRings[i].mesh.visible = false;
     }
+    for (let i = spawnRingIdx; i < MAX_SPAWN_RINGS; i++) {
+      spawnRings[i].mesh.visible = false;
+    }
 
-    // Dọn các rig không còn trong state.enemies (ví dụ tan biến theo bossDefeated).
+    // Dọn các rig không còn trong state.enemies (tan thành khói khi bossDefeated).
     for (const [id, rig] of activeRigs) {
       if (rig.lastSeenStamp !== syncStamp) {
         activeRigs.delete(id);
         if (bossDefeatedFlag) {
+          spawnSmoke(rig.group.position.x, 0.35, rig.group.position.z, 10, 0.55, 0.28, 0x9b6bff);
           startDyingClone(rig, rig.group.position.x, rig.group.position.z, rig.type === 'boss');
         } else {
           releaseRig(rig);
@@ -897,7 +1090,7 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
     }
     bossDefeatedFlag = false;
 
-    // 2. Cập nhật các bản sao quái vừa chết (chạy animation death / tan biến ~0.5 giây).
+    // 2. Cập nhật bản sao quái chết: chạy animation death đồng thời bốc khói đen-tím tan dần!
     for (let i = dyingRigs.length - 1; i >= 0; i--) {
       const rig = dyingRigs[i];
       rig.deathTimer += frameDt;
@@ -907,30 +1100,52 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
         releaseRig(rig);
         continue;
       }
+
+      rig.smokeEmitTimer -= frameDt;
+      if (rig.smokeEmitTimer <= 0 && t < 0.85) {
+        rig.smokeEmitTimer = 0.065;
+        const isBoss = rig.type === 'boss';
+        spawnSmoke(
+          rig.group.position.x,
+          isBoss ? 0.65 : 0.24,
+          rig.group.position.z,
+          isBoss ? 4 : 2,
+          isBoss ? 0.85 : 0.30,
+          isBoss ? 0.38 : 0.20,
+          0x6f4fa0,
+        );
+      }
+
       if (rig.mixer) {
         rig.mixer.update(frameDt);
       } else if (rig.type === 'pillar') {
-        // Cột đá vỡ sụp chìm dần xuống nền đá.
-        rig.visualPivot.position.y = -t * t * 1.35;
+        rig.visualPivot.position.y = -t * t * 1.45;
         rig.visualPivot.rotation.z = t * 0.28;
       }
-      // Nửa cuối thời gian chết: co nhỏ mượt như tro tàn tan vào bóng tối.
-      const fadeScale = t < 0.45 ? 1.0 : Math.max(0.02, 1.0 - (t - 0.45) / 0.55);
-      rig.group.scale.set(fadeScale, fadeScale, fadeScale);
+
+      // Nửa sau co hẹp bề ngang và vươn mảnh lên như làn khói tan biến vào không trung.
+      if (t < 0.32) {
+        rig.group.scale.set(1, 1, 1);
+      } else {
+        const k = (t - 0.32) / 0.68;
+        const xz = Math.max(0.02, 1 - k * k);
+        const y = Math.max(0.03, (1 - k) * (1 + 0.35 * Math.sin(k * Math.PI)));
+        rig.group.scale.set(xz, y, xz);
+      }
     }
 
-    // 3. Cập nhật toàn bộ hiệu ứng riêng của Boss Người Nuốt Đèn.
-    updateBossVisuals(state, liveBoss, liveBossX, liveBossZ, elapsedTime);
+    // 3. Cập nhật đặc trưng của Thôn Đăng Ma (Boss).
+    updateBossVisuals(state, liveBoss, liveBossX, liveBossZ, frameDt, elapsedTime);
 
     // 4. Cập nhật đạn (InstancedMesh) và ô lửa Lướt Cháy.
     updateProjectilesInstanced(state.projectiles, alpha, elapsedTime);
-    updateHazardsPool(state.hazards);
+    updateHazardsPool(state.hazards, otherRingsDim);
 
-    // 5. Cập nhật sóng xung kích và hạt mảnh vỡ 3D.
-    updateWavesAndSparks(frameDt);
+    // 5. Cập nhật sóng xung kích, tia lửa và đám khói tan biến.
+    updateWavesSparksAndSmoke(frameDt, otherRingsDim);
   }
 
-  function updateEnemyAnimation(rig, e, state, frameDt, elapsedTime) {
+  function updateEnemyAnimation(rig, e, state, frameDt, elapsedTime, fuseCfgTime) {
     if (rig.type === 'pillar') {
       if (rig.floatingCore) {
         rig.floatingCore.position.y = rig.floatingCoreBaseY + Math.sin(elapsedTime * 2.8 + e.id) * 0.065;
@@ -954,21 +1169,28 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
       if (e.phase === 'exposed') {
         rig.pendingSlam = false;
         rig.slamTimer = 0;
-        playRigClip(rig, 'stunned', 0.14, false, 1.15);
+        playRigClip(rig, 'stunned', 0.12, false, 1.0);
       } else if (e.windup > 0) {
+        // Windup khớp đúng 0,8 giây (cfg.slamWindup): giơ hai tay khổng lồ thật cao quá đầu!
         const windupDur = cfg?.slamWindup ?? 0.8;
-        const clipDur = rig.clipDurations.windup || 0.83;
-        playRigClip(rig, 'windup', 0.08, false, clipDur / Math.max(0.2, windupDur));
-        // Rung gồng lực trên thân Boss khi sắp đập đất.
-        const shake = (1 - e.windup / Math.max(0.1, windupDur)) * 0.035;
-        rig.visualPivot.position.x = Math.sin(elapsedTime * 54.0) * shake;
+        const clipDur = rig.clipDurations.windup || 0.80;
+        const restartWindup = rig.currentClip !== 'windup';
+        playRigClip(rig, 'windup', 0.06, restartWindup, clipDur / Math.max(0.15, windupDur));
+        const shake = (1 - e.windup / Math.max(0.1, windupDur)) * 0.045;
+        rig.visualPivot.position.x = Math.sin(elapsedTime * 56.0) * shake;
       } else if (rig.slamTimer > 0) {
         const restart = rig.pendingSlam;
         rig.pendingSlam = false;
-        const clipDur = rig.clipDurations.slam || 0.75;
-        playRigClip(rig, 'slam', 0.04, restart, clipDur / 0.50);
+        const clipDur = rig.clipDurations.slam || 0.60;
+        playRigClip(rig, 'slam', 0.03, restart, clipDur / 0.58);
+      } else if (rig.hitTimer > 0 && rig.actions.hit) {
+        const restart = rig.pendingHit;
+        rig.pendingHit = false;
+        const clipDur = rig.clipDurations.hit || 0.233;
+        playRigClip(rig, 'hit', 0.04, restart, clipDur / 0.23);
       } else {
-        playRigClip(rig, 'walk', 0.16, false, isMoving ? 1.15 : 0.35);
+        rig.pendingHit = false;
+        playRigClip(rig, 'walk', 0.14, false, isMoving ? 1.05 : 0.35);
       }
       rig.mixer.update(frameDt);
       return;
@@ -976,15 +1198,18 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
 
     if (e.type === 'bomber') {
       if (e.fuse >= 0) {
-        playRigClip(rig, 'fuse', 0.06, false, 1.8);
+        const clipDur = rig.clipDurations.fuse || 0.80;
+        const restartFuse = rig.currentClip !== 'fuse';
+        playRigClip(rig, 'fuse', 0.04, restartFuse, clipDur / Math.max(0.15, fuseCfgTime));
       } else if (rig.hitTimer > 0 && rig.actions.hit) {
         const restart = rig.pendingHit;
         rig.pendingHit = false;
-        playRigClip(rig, 'hit', 0.04, restart, 1.35);
+        const clipDur = rig.clipDurations.hit || 0.233;
+        playRigClip(rig, 'hit', 0.04, restart, clipDur / 0.23);
       } else if (isMoving) {
-        playRigClip(rig, 'run', 0.10, false, 1.35);
+        playRigClip(rig, 'run', 0.08, false, 1.15);
       } else {
-        playRigClip(rig, 'idle', 0.14, false, 1.0);
+        playRigClip(rig, 'idle', 0.12, false, 1.0);
       }
       rig.pendingHit = false;
       rig.mixer.update(frameDt);
@@ -992,19 +1217,21 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
     }
 
     if (e.type === 'spitter') {
+      // Độc Ảnh: ngửa sâu lấy hơi -> phun mạnh -> giật lùi phản lực.
       if (rig.shootTimer > 0 && rig.actions.shoot) {
         const restart = rig.pendingShoot;
         rig.pendingShoot = false;
-        const clipDur = rig.clipDurations.shoot || 0.66;
-        playRigClip(rig, 'shoot', 0.05, restart, clipDur / 0.38);
+        const clipDur = rig.clipDurations.shoot || 0.50;
+        playRigClip(rig, 'shoot', 0.04, restart, clipDur / 0.48);
       } else if (rig.hitTimer > 0 && rig.actions.hit) {
         const restart = rig.pendingHit;
         rig.pendingHit = false;
-        playRigClip(rig, 'hit', 0.04, restart, 1.35);
+        const clipDur = rig.clipDurations.hit || 0.233;
+        playRigClip(rig, 'hit', 0.04, restart, clipDur / 0.23);
       } else if (isMoving) {
-        playRigClip(rig, 'move', 0.12, false, 1.15);
+        playRigClip(rig, 'move', 0.10, false, 1.05);
       } else {
-        playRigClip(rig, 'idle', 0.15, false, 1.0);
+        playRigClip(rig, 'idle', 0.14, false, 1.0);
       }
       rig.pendingShoot = false;
       rig.pendingHit = false;
@@ -1012,20 +1239,21 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
       return;
     }
 
-    // Bóng Bò (crawler): ưu tiên attack -> hit -> run -> idle.
+    // Ảnh Trùng (crawler): rụt người lấy đà rồi lao cắn -> trúng đòn -> chạy -> nghỉ.
     if (rig.attackTimer > 0 && rig.actions.attack) {
       const restart = rig.pendingAttack;
       rig.pendingAttack = false;
-      const clipDur = rig.clipDurations.attack || 0.58;
-      playRigClip(rig, 'attack', 0.04, restart, clipDur / 0.36);
+      const clipDur = rig.clipDurations.attack || 0.433;
+      playRigClip(rig, 'attack', 0.03, restart, clipDur / 0.42);
     } else if (rig.hitTimer > 0 && rig.actions.hit) {
       const restart = rig.pendingHit;
       rig.pendingHit = false;
-      playRigClip(rig, 'hit', 0.04, restart, 1.35);
+      const clipDur = rig.clipDurations.hit || 0.233;
+      playRigClip(rig, 'hit', 0.04, restart, clipDur / 0.23);
     } else if (isMoving) {
-      playRigClip(rig, 'run', 0.10, false, 1.35);
+      playRigClip(rig, 'run', 0.08, false, 1.15);
     } else {
-      playRigClip(rig, 'idle', 0.14, false, 1.0);
+      playRigClip(rig, 'idle', 0.12, false, 1.0);
     }
     rig.pendingAttack = false;
     rig.pendingHit = false;
@@ -1049,7 +1277,7 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
     mesh.scale.set(thicknessScale, len, thicknessScale);
   }
 
-  function updateBossVisuals(state, boss, bx, bz, elapsedTime) {
+  function updateBossVisuals(state, boss, bx, bz, frameDt, elapsedTime) {
     bossShieldMesh.visible = false;
     bossDrainMesh.visible = false;
     bossWindupMesh.visible = false;
@@ -1061,8 +1289,14 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
 
     if (boss && boss.spawnTime <= 0) {
       const cfg = state.data.enemies.boss;
+      const windingUp = boss.windup > 0;
 
-      // 1. Khiên tím khi boss.shielded === true.
+      // Trong lúc Boss gồng đập đất, làm mờ mạnh vòng hút sáng, khiên tím và các tia phụ để đĩa ĐỎ nổi bật nhất!
+      bossDrainMat.uniforms.uDimFactor.value = windingUp ? 0.14 : 1.0;
+      bossShieldMat.uniforms.uDimFactor.value = windingUp ? 0.22 : 1.0;
+      pillarBeamMat.uniforms.uDimFactor.value = windingUp ? 0.20 : 1.0;
+      siphonBeamMat.uniforms.uDimFactor.value = windingUp ? 0.16 : 1.0;
+
       if (boss.shielded) {
         bossShieldMesh.visible = true;
         const shieldR = boss.radius * 1.45 + Math.sin(elapsedTime * 4.8) * 0.04;
@@ -1071,7 +1305,6 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
         bossShieldMat.uniforms.uHitPulse.value = shieldHitPulse;
       }
 
-      // 2. Vòng hút sáng khi draining (và vòng ranh giới mảnh khi còn khiên).
       if (boss.draining || boss.shielded) {
         bossDrainMesh.visible = true;
         bossDrainMesh.position.set(bx, 0.032, bz);
@@ -1079,24 +1312,27 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
         bossDrainMat.uniforms.uDraining.value = boss.draining ? 1.0 : 0.0;
       }
 
-      // Tia hút ánh sáng trực tiếp từ đèn lồng người chơi vào hốc tối ngực Boss khi draining!
       if (boss.draining && state.lightRadius > 0.05) {
         const lp = sharedUniforms.uLightPos.value;
         const pulse = 0.85 + 0.35 * Math.sin(elapsedTime * 16.0);
         orientBeam(siphonBeamMesh, lp.x, lp.y, lp.z, bx, 1.62, bz, pulse);
       }
 
-      // 3. Vòng ĐỎ lớn dần trên sàn khi boss.windup > 0 (gồng đập đất).
-      if (boss.windup > 0) {
-        bossWindupMesh.visible = true;
-        bossWindupMesh.position.set(bx, 0.052, bz);
-        bossWindupMesh.scale.set(cfg.slamRadius, cfg.slamRadius, 1);
+      if (windingUp) {
         const progress = Math.max(0, Math.min(1, 1 - boss.windup / Math.max(0.05, cfg.slamWindup)));
+        // Tần số nhấp nháy của đĩa đặc màu ĐỎ ĐẬM tăng nhanh dần từ 4.5 Hz lên ~30 Hz sát lúc đập đất!
+        const blinkHz = 4.5 + progress * progress * 25.5;
+        bossWindupBlinkPhase += frameDt * blinkHz * Math.PI * 2;
+
+        bossWindupMesh.visible = true;
+        bossWindupMesh.position.set(bx, 0.058, bz);
+        bossWindupMesh.scale.set(cfg.slamRadius, cfg.slamRadius, 1);
         bossWindupMat.uniforms.uProgress.value = progress;
-        bossWindupMat.uniforms.uIntensity.value = 1.0;
+        bossWindupMat.uniforms.uBlink.value = 0.5 + 0.5 * Math.sin(bossWindupBlinkPhase);
+      } else {
+        bossWindupBlinkPhase = 0;
       }
 
-      // 4. Trạng thái choáng rõ ràng khi boss.phase === 'exposed'.
       if (boss.phase === 'exposed') {
         stunHaloGroup.visible = true;
         stunHaloGroup.position.set(bx, 2.28 + Math.sin(elapsedTime * 5.0) * 0.06, bz);
@@ -1110,7 +1346,6 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
         exposedRingMat.uniforms.uOpacity.value = 0.65 + 0.25 * Math.sin(elapsedTime * 10.0);
       }
 
-      // 5. Tia nối từ Cột Bóng Tối tới Boss khi còn che chắn.
       if (boss.shielded) {
         const enemies = state.enemies;
         for (let i = 0; i < enemies.length && beamIdx < MAX_BEAMS; i++) {
@@ -1180,7 +1415,7 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
     }
   }
 
-  function updateHazardsPool(hazards) {
+  function updateHazardsPool(hazards, otherRingsDim = 1.0) {
     for (let i = 0; i < hazards.length; i++) {
       const h = hazards[i];
       let slot = activeHazards.get(h.id);
@@ -1200,7 +1435,8 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
       slot.lastSeenStamp = syncStamp;
       slot.mesh.position.set(h.pos.x, 0.038, h.pos.z);
       slot.mesh.scale.set(h.radius, h.radius, 1);
-      slot.mat.uniforms.uLife.value = h.duration > 0 ? Math.max(0, h.time / h.duration) : 0;
+      slot.mat.uniforms.uLife.value =
+        (h.duration > 0 ? Math.max(0, h.time / h.duration) : 0) * otherRingsDim;
     }
 
     for (const [id, slot] of activeHazards) {
@@ -1212,7 +1448,7 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
     }
   }
 
-  function updateWavesAndSparks(frameDt) {
+  function updateWavesSparksAndSmoke(frameDt, otherRingsDim = 1.0) {
     for (let i = activeWaves.length - 1; i >= 0; i--) {
       const w = activeWaves[i];
       w.age += frameDt;
@@ -1225,7 +1461,7 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
       const eased = 1 - (1 - t) * (1 - t);
       const r = w.startR + (w.endR - w.startR) * eased;
       w.mesh.scale.set(r, r, 1);
-      w.mat.uniforms.uOpacity.value = 1 - t;
+      w.mat.uniforms.uOpacity.value = (1 - t) * otherRingsDim;
     }
 
     let liveSparks = 0;
@@ -1267,6 +1503,43 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
       sparkIM.instanceMatrix.needsUpdate = true;
       if (sparkIM.instanceColor) sparkIM.instanceColor.needsUpdate = true;
     }
+
+    let liveSmoke = 0;
+    for (let i = 0; i < MAX_SMOKE; i++) {
+      const p = smokePuffs[i];
+      if (!p.active) continue;
+      p.age += frameDt;
+      if (p.age >= p.life) {
+        p.active = false;
+        continue;
+      }
+      const prog = p.age / p.life;
+      const drag = Math.exp(-2.8 * frameDt);
+      p.vx *= drag;
+      p.vz *= drag;
+      p.x += p.vx * frameDt + Math.sin(p.age * 8.0 + i) * 0.25 * frameDt;
+      p.y += p.vy * frameDt;
+      p.z += p.vz * frameDt;
+
+      const curSize = p.startSize + (p.endSize - p.startSize) * (1 - (1 - prog) * (1 - prog));
+      const fade = Math.sin(Math.min(1, prog * 3.5) * (Math.PI * 0.5)) * (1 - prog);
+      tmpPos.set(p.x, p.y, p.z);
+      tmpEuler.set(p.age * p.spin, p.age * p.spin * 0.7, 0);
+      tmpQuat.setFromEuler(tmpEuler);
+      tmpScale.set(curSize, curSize * 0.88, curSize);
+      tmpMat4.compose(tmpPos, tmpQuat, tmpScale);
+
+      smokeIM.setMatrixAt(liveSmoke, tmpMat4);
+      tmpColor.setRGB(p.r * fade, p.g * fade, p.b * fade);
+      smokeIM.setColorAt(liveSmoke, tmpColor);
+      liveSmoke++;
+    }
+
+    smokeIM.count = liveSmoke;
+    if (liveSmoke > 0) {
+      smokeIM.instanceMatrix.needsUpdate = true;
+      if (smokeIM.instanceColor) smokeIM.instanceColor.needsUpdate = true;
+    }
   }
 
   function clearTransientEffects() {
@@ -1276,6 +1549,8 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
     activeWaves.length = 0;
     for (let i = 0; i < MAX_SPARKS; i++) sparks[i].active = false;
     sparkIM.count = 0;
+    for (let i = 0; i < MAX_SMOKE; i++) smokePuffs[i].active = false;
+    smokeIM.count = 0;
   }
 
   function clearAll() {
@@ -1298,8 +1573,11 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader) {
     siphonBeamMesh.visible = false;
     for (let i = 0; i < MAX_BEAMS; i++) pillarBeams[i].visible = false;
     for (let i = 0; i < MAX_BOMBER_RINGS; i++) bomberRings[i].mesh.visible = false;
+    for (let i = 0; i < MAX_SPAWN_RINGS; i++) spawnRings[i].mesh.visible = false;
     bossDefeatedFlag = false;
+    bossIsWindingUp = false;
+    bossWindupBlinkPhase = 0;
   }
 
-  return { handleEvents, update, clear: clearAll };
+  return { handleEvents, update, clear: clearAll, isBossWindingUp: () => bossIsWindingUp };
 }

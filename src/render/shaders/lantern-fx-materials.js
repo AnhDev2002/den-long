@@ -131,40 +131,99 @@ export function createLanternHaloMaterial(sharedUniforms) {
 }
 
 const SLASH_VERTEX = /* glsl */ `
+uniform float uHalfSpan;
+uniform float uDirection;
+uniform float uSwingPhase;
+uniform float uTime;
+uniform float uInnerR;
+uniform float uOuterR;
+
 varying vec2 vLocalPos;
+varying float vSweepCoord;
+varying float vRadial;
 
 void main() {
-  vLocalPos = position.xy;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  vec3 pos = position;
+  float r = length(pos.xy);
+  float radial = clamp((r - uInnerR) / max(0.001, uOuterR - uInnerR), 0.0, 1.0);
+  // Góc quanh hướng nhìn +z (sau khi xoay mesh -PI/2 quanh X: -y là +z trước mặt, +x là bên trái).
+  float ang = atan(pos.x, -pos.y);
+  float normA = clamp(ang / max(0.01, uHalfSpan), -1.0, 1.0);
+  // toạ độ dọc chiều vung: 0 = đầu lấy đà, 1 = cuối đường chém.
+  float s = clamp(normA * uDirection * 0.5 + 0.5, 0.0, 1.0);
+
+  // Uốn cong dải lửa trong không gian 3D: vút từ ngang hông lên tầm đèn rồi vòng chéo xuống theo đà chém!
+  float archLift = sin(s * 3.14159265) * 0.34;
+  float diagonalTilt = (0.5 - s) * 0.24;
+  float flameWave = sin(s * 14.0 - uTime * 28.0) * 0.045 * radial;
+  pos.z += (0.52 + archLift + diagonalTilt) * mix(0.45, 1.0, radial) + flameWave;
+
+  // Uốn bán kính theo đường xoắn lưỡi liềm để vệt lửa ôm cong tự nhiên quanh quỹ đạo đèn lồng.
+  float spiralCurve = 1.0 + 0.12 * sin((s - 0.35) * 3.14159265) * radial;
+  pos.xy *= spiralCurve;
+
+  vLocalPos = pos.xy;
+  vSweepCoord = s;
+  vRadial = radial;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
 }
 `;
 
 const SLASH_FRAGMENT = /* glsl */ `
-uniform float uProgress;
-uniform float uInnerR;
-uniform float uOuterR;
+uniform float uSwingPhase;
+uniform float uTime;
 uniform vec3 uColor;
 
 varying vec2 vLocalPos;
+varying float vSweepCoord;
+varying float vRadial;
 
 void main() {
-  if (uProgress <= 0.001) discard;
-  float r = length(vLocalPos);
-  float radial = clamp((r - uInnerR) / max(0.001, uOuterR - uInnerR), 0.0, 1.0);
+  if (uSwingPhase <= 0.001 || uSwingPhase >= 0.999) discard;
 
-  // Mép ngoài rực sáng sắc nét như lưỡi lửa, phía trong tan dần.
-  float edgeBlade = smoothstep(0.55, 0.96, radial) * (1.0 - smoothstep(0.96, 1.0, radial));
-  float trail = smoothstep(0.0, 0.85, radial) * 0.45;
-  float alpha = (edgeBlade * 0.95 + trail) * uProgress;
+  // Phần chém chính quét nhanh từ s = 0 -> 1, đuôi lửa uốn cong cháy rực rồi tan dần phía sau.
+  float head = smoothstep(0.02, 0.52, uSwingPhase) * 1.06;
+  float tail = smoothstep(0.24, 0.98, uSwingPhase) * 0.96;
 
-  vec3 col = mix(uColor, vec3(1.0, 0.94, 0.72), edgeBlade);
-  gl_FragColor = vec4(col, alpha);
+  float alongLead = 1.0 - smoothstep(head - 0.07, head + 0.02, vSweepCoord);
+  float alongTail = smoothstep(tail - 0.14, tail + 0.22, vSweepCoord);
+  float arcWindow = alongLead * alongTail;
+  if (arcWindow <= 0.003) discard;
+
+  // Tỉ lệ từ đuôi (0) tới mũi lưỡi lửa (1) để vuốt nhọn hình lưỡi liềm uốn lượn.
+  float bodyPos = clamp((vSweepCoord - tail + 0.12) / max(0.12, head - tail + 0.14), 0.0, 1.0);
+  float licks = 0.085 * sin(vSweepCoord * 24.0 - uTime * 34.0)
+              + 0.055 * cos(vSweepCoord * 39.0 + vRadial * 11.0 - uTime * 24.0);
+
+  // Mép ngoài phình rộng ở mũi chém và vuốt thon về phía đuôi lửa.
+  float outerLimit = mix(0.66, 0.98, pow(bodyPos, 0.55)) + licks * (1.0 - bodyPos * 0.5);
+  float innerLimit = mix(0.46, 0.08, sin(bodyPos * 3.14159265)) + licks * 0.45;
+
+  float radialMask = smoothstep(innerLimit, innerLimit + 0.16, vRadial)
+                   * (1.0 - smoothstep(outerLimit - 0.08, outerLimit + 0.03, vRadial));
+
+  float razorCrest = smoothstep(outerLimit - 0.18, outerLimit - 0.02, vRadial)
+                   * (1.0 - smoothstep(outerLimit - 0.01, outerLimit + 0.03, vRadial));
+  float tipFlare = smoothstep(0.68, 0.98, bodyPos) * razorCrest;
+
+  float fadeOut = 1.0 - smoothstep(0.62, 1.0, uSwingPhase);
+  float alpha = (radialMask * 0.72 + razorCrest * 0.92 + tipFlare * 0.65) * arcWindow * fadeOut;
+  if (alpha <= 0.004) discard;
+
+  vec3 deepEmber = vec3(0.95, 0.22, 0.05);
+  vec3 warmFlame = uColor * 1.25;
+  vec3 whiteHot = vec3(1.0, 0.97, 0.84);
+
+  vec3 col = mix(deepEmber, warmFlame, clamp(bodyPos * 0.85 + razorCrest * 0.5, 0.0, 1.0));
+  col = mix(col, whiteHot, clamp(razorCrest * 0.72 + tipFlare * 0.85, 0.0, 1.0));
+
+  gl_FragColor = vec4(col * 1.45, clamp(alpha, 0.0, 0.98));
 }
 `;
 
-/** Vệt chém lửa hình quạt theo phong cách toon sáng rực ở mép ngoài. */
-export function createAttackArcMaterial(innerR, outerR, color) {
-  return new THREE.ShaderMaterial({
+/** Vệt lửa Hỏa Trảm uốn cong 3D theo chiều chém trái/phải xen kẽ. */
+export function createAttackArcMaterial(innerR, outerR, halfSpan, color, sharedUniforms) {
+  const mat = new THREE.ShaderMaterial({
     vertexShader: SLASH_VERTEX,
     fragmentShader: SLASH_FRAGMENT,
     transparent: true,
@@ -172,10 +231,67 @@ export function createAttackArcMaterial(innerR, outerR, color) {
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
     uniforms: {
-      uProgress: { value: 0.0 },
+      uSwingPhase: { value: 0.0 },
+      uDirection: { value: 1.0 },
+      uHalfSpan: { value: halfSpan },
       uInnerR: { value: innerR },
       uOuterR: { value: outerR },
+      uTime: { value: sharedUniforms ? sharedUniforms.uTime.value : 0.0 },
       uColor: { value: new THREE.Color(color) },
+    },
+  });
+  if (sharedUniforms) {
+    bindSharedUniforms(mat, sharedUniforms, ['uTime']);
+  }
+  return mat;
+}
+
+const AFTERIMAGE_VERTEX = /* glsl */ `
+varying vec3 vWorldNormal;
+varying vec3 vViewDir;
+varying float vHeight;
+
+void main() {
+  vHeight = position.y;
+  vec4 worldPos = modelMatrix * vec4(position, 1.0);
+  vWorldNormal = normalize(mat3(modelMatrix) * normal);
+  vViewDir = normalize(cameraPosition - worldPos.xyz);
+  gl_Position = projectionMatrix * viewMatrix * worldPos;
+}
+`;
+
+const AFTERIMAGE_FRAGMENT = /* glsl */ `
+uniform float uOpacity;
+uniform vec3 uCoreColor;
+uniform vec3 uRimColor;
+
+varying vec3 vWorldNormal;
+varying vec3 vViewDir;
+varying float vHeight;
+
+void main() {
+  if (uOpacity <= 0.004) discard;
+  float ndv = clamp(abs(dot(normalize(vWorldNormal), normalize(vViewDir))), 0.0, 1.0);
+  float fresnel = pow(1.0 - ndv, 1.6);
+  float heightMask = smoothstep(0.0, 0.35, vHeight);
+  float alpha = (0.28 + fresnel * 0.72) * heightMask * uOpacity;
+  vec3 col = mix(uCoreColor, uRimColor, fresnel);
+  gl_FragColor = vec4(col * 1.35, alpha);
+}
+`;
+
+/** Vật liệu vệt bóng mờ phía sau khi lướt Ảnh Bộ (0,15 giây). */
+export function createAfterimageMaterial() {
+  return new THREE.ShaderMaterial({
+    vertexShader: AFTERIMAGE_VERTEX,
+    fragmentShader: AFTERIMAGE_FRAGMENT,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uOpacity: { value: 0.0 },
+      uCoreColor: { value: new THREE.Color(0xff9436) },
+      uRimColor: { value: new THREE.Color(0xffe699) },
     },
   });
 }

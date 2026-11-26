@@ -20,6 +20,7 @@ export {
   createLanternFlameMaterial,
   createLanternHaloMaterial,
   createAttackArcMaterial,
+  createAfterimageMaterial,
   createBurstRingMaterial,
   createContactShadowMaterial,
 } from './lantern-fx-materials.js';
@@ -28,7 +29,9 @@ export {
   createSelfLitMaterial,
   createBossShieldMaterial,
   createBossDrainMaterial,
+  createBossWindupDiscMaterial,
   createDangerTelegraphMaterial,
   createEnergyBeamMaterial,
   createFireHazardMaterial,
+  createSmokePuffMaterial,
 } from './enemy-fx-materials.js';
