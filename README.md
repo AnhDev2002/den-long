@@ -15,7 +15,8 @@ npm run build   # build bản phát hành vào dist/
 
 ## Điều khiển
 
-WASD đi · chuột ngắm · chuột trái đánh · chuột phải bùng sáng · Space lướt.
+WASD đi · chuột ngắm · chuột trái đánh · chuột phải bùng sáng · Shift lướt · P tạm dừng.
+Khi chơi nên tắt bộ gõ tiếng Việt (Ctrl+Shift hoặc Alt+Z trong Unikey/EVKey), vì nó nuốt phím W, A, D khi bấm liên tục.
 Phím thử khi phát triển: **K** trừ 10 ánh sáng, **B** tới phòng boss, **R** chơi lại.
 
 ## Tài liệu

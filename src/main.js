@@ -15,6 +15,7 @@ import { availableUpgrades, rollChoices } from './upgrades/upgrades.js';
 import { createRenderer } from './render/renderer.js';
 import { showUpgradePicker } from './ui/upgrade-picker.js';
 import { createGameUI } from './ui/game-ui.js';
+import { showImeNotice } from './ui/ime-notice.js';
 
 const data = {
   player: playerData,
@@ -28,7 +29,10 @@ const canvas = document.getElementById('game');
 let state = createGame(data);
 
 const renderer = createRenderer(canvas, state);
-const input = createInput(canvas, { getAimPoint: (ndc) => renderer.groundPointFromNdc(ndc) });
+const input = createInput(canvas, {
+  getAimPoint: (ndc) => renderer.groundPointFromNdc(ndc),
+  onImeDetected: showImeNotice,
+});
 let session = 'menu';
 const ui = createGameUI({ onStart: resume, onResume: resume, onRestart: restart });
 

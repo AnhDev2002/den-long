@@ -24,7 +24,7 @@ Bạn là người giữ đèn cuối cùng, đi xuống một thành phố ng�
 | Chuột | Ngắm hướng |
 | Chuột trái (giữ) | Đánh liên tục |
 | Chuột phải | Bùng sáng: tốn 15 ánh sáng, đẩy lùi và gây sát thương quanh người |
-| Space | Lướt nhanh, có thời gian hồi |
+| Shift | Lướt nhanh, có thời gian hồi |
 
 ## Quái
 
