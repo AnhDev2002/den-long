@@ -1,6 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { formatTime, healthPercent, bossStatus } from '../../src/ui/format.js';
+import { blocksResultInput } from '../../src/ui/game-ui.js';
+
+test('màn kết quả bỏ qua click và phím trong 800 ms, luôn chặn Space/Enter', () => {
+  for (const key of [undefined, 'Tab', 'r', 'F3']) {
+    assert.equal(blocksResultInput(799, key), true);
+    assert.equal(blocksResultInput(800, key), false);
+  }
+  for (const key of [' ', 'Enter']) {
+    assert.equal(blocksResultInput(0, key), true);
+    assert.equal(blocksResultInput(1500, key), true);
+  }
+});
 
 test('đồng hồ chỉ đếm giây đã chơi trọn vẹn', () => {
   assert.equal(formatTime(0), '00:00');

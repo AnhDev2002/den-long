@@ -23,3 +23,12 @@ export {
   createBurstRingMaterial,
   createContactShadowMaterial,
 } from './lantern-fx-materials.js';
+
+export {
+  createSelfLitMaterial,
+  createBossShieldMaterial,
+  createBossDrainMaterial,
+  createDangerTelegraphMaterial,
+  createEnergyBeamMaterial,
+  createFireHazardMaterial,
+} from './enemy-fx-materials.js';

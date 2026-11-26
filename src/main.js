@@ -15,7 +15,6 @@ import { availableUpgrades, rollChoices } from './upgrades/upgrades.js';
 import { createRenderer } from './render/renderer.js';
 import { showUpgradePicker } from './ui/upgrade-picker.js';
 import { createGameUI } from './ui/game-ui.js';
-import { createPlaceholders } from './debug/placeholders.js';
 
 const data = {
   player: playerData,
@@ -29,17 +28,14 @@ const canvas = document.getElementById('game');
 let state = createGame(data);
 
 const renderer = createRenderer(canvas, state);
-const placeholders = createPlaceholders(renderer.scene, renderer.sharedUniforms);
 const input = createInput(canvas, { getAimPoint: (ndc) => renderer.groundPointFromNdc(ndc) });
 let session = 'menu';
 const ui = createGameUI({ onStart: resume, onResume: resume, onRestart: restart });
 
 let closePicker = null;
-let lastRender = performance.now();
 
 function handleEvents(events) {
   renderer.handleEvents(events);
-  placeholders.handleEvents(events);
   for (const e of events) {
     if (e.type === 'roomCleared') openPicker();
   }
@@ -72,7 +68,6 @@ function resume() {
 function restart() {
   if (closePicker) closePicker();
   closePicker = null;
-  placeholders.clear();
   state = createGame(data);
   session = 'active';
   input.clearEdges();
@@ -88,14 +83,10 @@ const loop = createLoop({
     handleEvents(events);
   },
   render(alpha) {
-    const now = performance.now();
-    const frameDt = Math.min(0.05, (now - lastRender) / 1000);
-    lastRender = now;
     const blend = session === 'active' && state.status === 'playing' ? alpha : 1;
-    placeholders.sync(state, blend, frameDt);
     renderer.render(state, blend);
     ui.update(state);
-    ui.updateStats(now, renderer.info);
+    ui.updateStats(performance.now(), renderer.info);
   },
 });
 

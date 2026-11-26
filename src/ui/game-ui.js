@@ -2,6 +2,12 @@ import { bossStatus, formatTime, healthPercent } from './format.js';
 
 const byId = (id) => document.getElementById(id);
 const isBoss = (enemy) => enemy.type === 'boss';
+const RESULT_GUARD_MS = 800;
+
+/** @param {number} elapsedMs Thời gian từ lúc mở kết quả. @param {string} [key] */
+export function blocksResultInput(elapsedMs, key) {
+  return elapsedMs < RESULT_GUARD_MS || key === ' ' || key === 'Enter';
+}
 
 function setText(element, text) {
   if (element.textContent !== text) element.textContent = text;
@@ -31,11 +37,23 @@ export function createGameUI({ onStart, onResume, onRestart }) {
   let frames = 0;
   let lastSample = 0;
   let cleared = 0;
+  let resultOpenedAt = null;
 
   start.addEventListener('click', onStart);
   resume.addEventListener('click', onResume);
   restart.addEventListener('click', onRestart);
   screen.addEventListener('cancel', (event) => event.preventDefault());
+  function guardResultInput(event) {
+    if (resultOpenedAt === null || !blocksResultInput(performance.now() - resultOpenedAt, event.key)) return;
+    event.preventDefault();
+    // Vẫn cho input nhận keyup để xoá phím di chuyển đã giữ từ trước khi thua.
+    if (event.type !== 'keyup') event.stopImmediatePropagation();
+  }
+  // Chặn cả phím tắt ở window trước khi chúng tới trình điều khiển lượt chơi.
+  window.addEventListener('keydown', guardResultInput, true);
+  screen.addEventListener('keyup', guardResultInput);
+  screen.addEventListener('pointerdown', guardResultInput, true);
+  screen.addEventListener('click', guardResultInput, true);
   // Space trên nút của menu phải kích hoạt nút, tránh lọt vào input lướt.
   screen.addEventListener('keydown', (event) => {
     if (event.code === 'Space') event.stopPropagation();
@@ -59,12 +77,19 @@ export function createGameUI({ onStart, onResume, onRestart }) {
       byId('result-ash').textContent = state.ash;
       byId('result-time').textContent = formatTime(state.time);
     }
+    resultOpenedAt = results ? performance.now() : null;
     if (!screen.open) screen.showModal();
-    screen.querySelector('button:not([hidden])').focus();
+    if (results) {
+      screen.tabIndex = -1;
+      screen.focus();
+    } else {
+      screen.querySelector('button:not([hidden])').focus();
+    }
     if (!stats.hidden) screen.append(stats);
   }
 
   function play() {
+    resultOpenedAt = null;
     if (screen.open) screen.close();
     hud.hidden = false;
     if (!stats.hidden) document.body.append(stats);
