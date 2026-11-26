@@ -15,7 +15,6 @@ import { availableUpgrades, rollChoices } from './upgrades/upgrades.js';
 import { createRenderer } from './render/renderer.js';
 import { showUpgradePicker } from './ui/upgrade-picker.js';
 import { createDebugHud } from './debug/hud.js';
-import { createPlaceholders } from './debug/placeholders.js';
 
 const data = {
   player: playerData,
@@ -29,16 +28,13 @@ const canvas = document.getElementById('game');
 let state = createGame(data);
 
 const renderer = createRenderer(canvas, state);
-const placeholders = createPlaceholders(renderer.scene, renderer.sharedUniforms);
 const input = createInput(canvas, { getAimPoint: (ndc) => renderer.groundPointFromNdc(ndc) });
 const hud = createDebugHud(document.getElementById('hud'));
 
 let closePicker = null;
-let lastRender = performance.now();
 
 function handleEvents(events) {
   renderer.handleEvents(events);
-  placeholders.handleEvents(events);
   for (const e of events) {
     if (e.type === 'roomCleared') openPicker();
   }
@@ -61,7 +57,6 @@ function openPicker() {
 function restart() {
   if (closePicker) closePicker();
   closePicker = null;
-  placeholders.clear();
   state = createGame(data);
 }
 
@@ -73,10 +68,6 @@ const loop = createLoop({
     handleEvents(events);
   },
   render(alpha) {
-    const now = performance.now();
-    const frameDt = Math.min(0.05, (now - lastRender) / 1000);
-    lastRender = now;
-    placeholders.sync(state, alpha, frameDt);
     renderer.render(state, alpha);
     hud.update(state, renderer.info());
   },
