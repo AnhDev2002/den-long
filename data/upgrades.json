@@ -38,7 +38,7 @@
   {
     "id": "hut-sang",
     "name": "Hút Sáng",
-    "description": "Mỗi con quái bị giết hồi 3 ánh sáng.",
+    "description": "Mỗi con quái bị giết hồi thêm 3 ánh sáng.",
     "effects": [{ "stat": "light.restorePerKill", "op": "add", "value": 3 }]
   },
   {

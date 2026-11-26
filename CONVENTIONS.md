@@ -62,7 +62,7 @@ bàn phím, chuột ──> input.read() ──> stepGame(state, input, dt) ─�
 | `state.light.value`, `state.light.max` | số | Lượng ánh sáng (máu) |
 | `state.lightRadius` | số (mét) | **Bán kính vùng sáng. Shader đèn lồng đọc trường này.** 0 nghĩa là đèn tắt |
 | `state.player.invulnerable` | số (giây) | > 0 nghĩa là đang miễn sát thương sau khi bị đánh (nên cho nhấp nháy) |
-| `state.room` | `{index, total, isBoss}` | Phòng hiện tại, đếm từ 1 |
+| `state.room` | `{index, total, isBoss, wave, totalWaves, nextWaveIn}` | Phòng hiện tại, đếm từ 1. `wave`: số đợt quái đã sinh. `nextWaveIn` > 0: đang đếm ngược tới đợt kế |
 | `state.enemies[]` | `{id, type, pos, prevPos, facing, hp, maxHp, radius, spawnTime, hitTime, fuse}` | Quái còn sống. `spawnTime` > 0: đang hiện hình (0,6 giây). `hitTime` > 0: vừa trúng đòn. `fuse` ≥ 0: Bóng Nổ đã châm ngòi |
 | Boss (`type: 'boss'`) có thêm | `phase`, `shielded`, `exposedTime`, `windup`, `enraged`, `draining` | `phase`: `'shielded'` (còn cột, miễn sát thương) hoặc `'exposed'` (lộ điểm yếu, đứng choáng). `windup` > 0: đang gồng đập đất. `draining`: đang hút ánh sáng người chơi |
 | Cột (`type: 'pillar'`) | `ownerId` | Cột Bóng Tối của boss có id này. Cột đứng yên, không bị đẩy |
@@ -88,7 +88,9 @@ bàn phím, chuột ──> input.read() ──> stepGame(state, input, dt) ─�
 | `projectileFired` | `owner`, `pos` | Có đạn mới |
 | `fuseStarted` | `id`, `pos` | Bóng Nổ châm ngòi |
 | `explosion` | `id`, `pos`, `radius` | Bóng Nổ nổ |
-| `roomStarted` | `index`, `isBoss`, `enemyCount` | Bắt đầu phòng mới |
+| `roomStarted` | `index`, `isBoss`, `enemyCount`, `totalWaves` | Bắt đầu phòng mới |
+| `waveIncoming` | `room`, `wave`, `totalWaves`, `delay` | Đợt kế sẽ tới sau `delay` giây (nên báo trước cho người chơi) |
+| `waveStarted` | `room`, `wave`, `totalWaves`, `enemyCount` | Một đợt quái vừa sinh |
 | `roomCleared` | `index` | Dọn xong phòng, `main.js` mở màn chọn nâng cấp |
 | `upgradeChosen` | `id` | Đã chọn nâng cấp |
 | `runWon` | `ash` | Dọn xong phòng cuối |

@@ -11,7 +11,7 @@ Bạn là người giữ đèn cuối cùng, đi xuống một thành phố ng�
 ## Vòng chơi
 
 1. Vào lượt mới với 100 ánh sáng.
-2. Qua 5 phòng. Cửa phòng khoá cho tới khi giết hết quái.
+2. Qua 5 phòng. Mỗi phòng có 4–6 đợt quái nối tiếp nhau; phòng chỉ xong khi đã qua hết các đợt.
 3. Sau mỗi phòng chọn 1 trong 3 nâng cấp "bấc đèn" ngẫu nhiên.
 4. Phòng 5 là boss Người Nuốt Đèn.
 5. Thua hay thắng đều về khu trại, dùng "tro sáng" (rơi từ quái) để mở khoá nâng cấp vĩnh viễn.

@@ -15,6 +15,7 @@ function gameWith(type, pos, seed = 1) {
   e.spawnTime = 0;
   e.cooldown = 0;
   s.enemies = [e];
+  s.room.wave = s.room.totalWaves; // coi như đang ở đợt cuối: giết hết là dọn xong phòng
   return { s, e };
 }
 
@@ -24,10 +25,10 @@ function run(s, seconds, inp = input()) {
   return events;
 }
 
-test('phòng 1 sinh đúng số quái trong rooms.json, cách xa người chơi', () => {
+test('phòng 1 sinh đúng số quái của đợt đầu, cách xa người chơi', () => {
   const s = createGame(loadData(), { seed: 42 });
   assert.equal(s.room.index, 1);
-  assert.equal(s.enemies.length, s.data.rooms.enemiesPerRoom['1'].crawler);
+  assert.equal(s.enemies.length, s.data.rooms.roomWaves['1'][0].crawler);
   for (const e of s.enemies) {
     assert.ok(Math.hypot(e.pos.x, e.pos.z) >= s.data.rooms.spawnMinDistance - 1e-9);
   }
@@ -101,6 +102,7 @@ test('chém chết quái thì được tro và có sự kiện enemyKilled', () 
 
 test('bùng sáng đẩy lùi quái và gây sát thương', () => {
   const { s, e } = gameWith('crawler', { x: 0, z: 2 });
+  e.hp = e.maxHp = 100; // đủ máu để sống sót sau bùng sáng
   stepGame(s, input({ burst: true }), DT);
   assert.equal(e.hp, e.maxHp - s.data.light.burstDamage);
   run(s, 0.1);
@@ -152,4 +154,12 @@ test('quái không chồng lên nhau', () => {
       assert.ok(Math.hypot(a.pos.x - b.pos.x, a.pos.z - b.pos.z) >= a.radius + b.radius - 0.05);
     }
   }
+});
+
+test('giết quái hồi một chút ánh sáng (restorePerKill)', () => {
+  const { s, e } = gameWith('crawler', { x: 0, z: 1.3 });
+  s.light.value = 50;
+  e.hp = 1;
+  run(s, 0.1, input({ attack: true, aim: { x: 0, z: 5 } }));
+  assert.ok(s.light.value >= 50 + s.data.light.restorePerKill);
 });

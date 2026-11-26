@@ -6,28 +6,42 @@
     "depth": 20
   },
   "tileSize": 2,
-  "enemiesPerRoom": {
-    "1": {
-      "crawler": 4
-    },
-    "2": {
-      "crawler": 4,
-      "spitter": 2
-    },
-    "3": {
-      "crawler": 3,
-      "spitter": 2,
-      "bomber": 2
-    },
-    "4": {
-      "crawler": 5,
-      "spitter": 3,
-      "bomber": 3
-    },
-    "5": {
-      "boss": 1
-    }
-  },
   "upgradeChoices": 3,
-  "spawnMinDistance": 5
+  "spawnMinDistance": 5,
+  "waveDelay": 1.5,
+  "nextWaveWhenLeft": 1,
+  "roomWaves": {
+    "1": [
+      {"crawler": 3},
+      {"crawler": 4},
+      {"crawler": 5},
+      {"crawler": 4, "bomber": 1}
+    ],
+    "2": [
+      {"crawler": 4},
+      {"crawler": 3, "spitter": 1},
+      {"crawler": 4, "spitter": 2},
+      {"spitter": 3},
+      {"crawler": 5, "spitter": 2}
+    ],
+    "3": [
+      {"crawler": 4, "bomber": 1},
+      {"spitter": 2, "bomber": 2},
+      {"crawler": 5, "spitter": 2},
+      {"bomber": 4},
+      {"crawler": 4, "spitter": 2, "bomber": 2},
+      {"crawler": 6, "spitter": 2, "bomber": 1}
+    ],
+    "4": [
+      {"crawler": 5, "spitter": 2},
+      {"crawler": 3, "bomber": 3},
+      {"spitter": 4},
+      {"crawler": 6, "bomber": 3},
+      {"crawler": 4, "spitter": 3, "bomber": 2},
+      {"crawler": 8, "spitter": 3, "bomber": 3}
+    ],
+    "5": [
+      {"boss": 1}
+    ]
+  }
 }

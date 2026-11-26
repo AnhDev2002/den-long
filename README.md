@@ -35,7 +35,7 @@ Phím thử khi phát triển: **K** trừ 10 ánh sáng, **B** tới phòng bos
 | T04 | Ánh sáng = máu | Xong |
 | T05 | Shader đèn lồng, toon, viền (Gemini) | Xong |
 | T07 | AI 3 loại quái | Xong |
-| T09 | Tạo phòng | Đang làm: đã sinh quái theo phòng và chuyển 5 phòng, chưa có bố cục phòng khác nhau |
+| T09 | Tạo phòng | Đã có đợt quái (4–6 đợt mỗi phòng) và chuyển 5 phòng; chưa có bố cục phòng khác nhau |
 | T11 | Nâng cấp và màn chọn thẻ (Codex) | Xong, đã nối vào game |
 | T06 | Model nhân vật và animation (Gemini) | Xong |
 | T14 | Boss Người Nuốt Đèn | Xong (hình tạm, chờ T08) |

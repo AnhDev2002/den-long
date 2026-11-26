@@ -6,7 +6,7 @@
   "burstCost": 15,
   "burstRadius": 5,
   "burstDamage": 25,
-  "restorePerKill": 0,
+  "restorePerKill": 1,
   "burstKnockback": 9,
-  "restoreOnRoomClear": 10
+  "restoreOnRoomClear": 20
 }

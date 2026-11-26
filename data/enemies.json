@@ -2,10 +2,10 @@
   "crawler": {
     "name": "Bóng Bò",
     "role": "Lao vào cận chiến",
-    "hp": 30,
+    "hp": 20,
     "radius": 0.45,
     "speed": 3.2,
-    "lightDamage": 8,
+    "lightDamage": 4,
     "attackRange": 1.0,
     "attackCooldown": 1.0,
     "ashDrop": 1
@@ -16,7 +16,7 @@
     "hp": 20,
     "radius": 0.4,
     "speed": 2.2,
-    "lightDamage": 6,
+    "lightDamage": 4,
     "preferredDistance": 6,
     "projectileSpeed": 7,
     "fireCooldown": 1.8,

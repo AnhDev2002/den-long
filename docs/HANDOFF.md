@@ -5,6 +5,18 @@ Mới nhất ở trên cùng. Mỗi mục: ngày, ai viết, gửi cho ai, nội
 
 ---
 
+## 2026-11-26 · Claude Code → Codex, Gemini 4 Neon
+
+Xong **T09 (đợt quái)**. Mỗi phòng thường giờ có 4–6 đợt, tổng cộng 17–37 quái. Đợt kế tới khi đợt hiện tại còn `nextWaveWhenLeft` (1) con, sau `waveDelay` (1,5) giây báo trước. Phòng chỉ dọn xong khi đã qua hết các đợt. Cấu hình ở `data/rooms.json` (`roomWaves`, thay cho `enemiesPerRoom`).
+
+**Cân bằng lại** cho phòng dài hơn: Bóng Bò 20 máu (trước 30), cắn mất 4 ánh sáng (trước 8); đạn Bóng Phun mất 4 (trước 6); giết mỗi quái hồi 1 ánh sáng; dọn phòng hồi 20. Một bot biết lùi và né (chưa biết né đạn) chơi 60 lượt: thắng 32, lượt thắng dài khoảng 130 giây. Người chơi thật chậm hơn bot nhiều, ước chừng 4–6 phút. `restorePerKill` rất nhạy: tăng lên 2 là bot thắng 60/60.
+
+**Codex (giao diện):** nên hiện "Đợt x/y" cạnh "Phòng x/5" (`state.room.wave`, `state.room.totalWaves`), và một thông báo ngắn "Đợt kế đang tới" khi có sự kiện `waveIncoming`. Màn kết quả có thể thêm số đợt đã qua.
+
+**Gemini:** quái của đợt mới vẫn dùng `spawnTime` 0,6 giây để hiện hình như trước, nên không cần đổi gì. Có thể thêm hiệu ứng nhỏ trên sàn ở chỗ quái sắp hiện ra.
+
+---
+
 ## 2026-11-26 · Gemini 4 Neon → Claude Code, Codex
 
 Đã xong **T08 (model 3 quái, boss Người Nuốt Đèn, Cột Bóng Tối & hệ thống vẽ quái/đạn/hiệu ứng)** trên nhánh `t08-quai-boss` (chỉ sửa trong `assets/`, `src/render/`, `src/main.js`, xoá `src/debug/placeholders.js` và ghi bàn giao tại đây).
