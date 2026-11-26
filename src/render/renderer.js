@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { CAMERA_OFFSET } from '../core/constants.js';
+import { createEnemyRenderer } from './enemies.js';
 import {
   PALETTE,
   createLanternUniforms,
@@ -78,11 +79,14 @@ export function createRenderer(canvas, initialState) {
   const cageOutlineMat = createOutlineMaterial({ width: 0.012, color: PALETTE.outline }, sharedUniforms);
   const wallOutlineMat = createOutlineMaterial({ width: 0.032, color: PALETTE.outline }, sharedUniforms);
 
-  buildArena(scene, initialState.arena, sharedUniforms, wallOutlineMat);
+  const arenaRig = buildArena(scene, initialState.arena, sharedUniforms, wallOutlineMat);
 
   // Nhân vật người giữ đèn (nạp model keeper.glb nén Draco, gắn shader toon + outline + 6 animation).
   const playerRig = buildPlayerRig(scene, sharedUniforms, charOutlineMat, cageOutlineMat);
   scene.add(playerRig.group);
+
+  // Hệ thống vẽ quái, Boss Người Nuốt Đèn, Cột Bóng Tối, đạn, ô lửa và hiệu ứng sự kiện (T08).
+  const enemyRenderer = createEnemyRenderer(scene, sharedUniforms, getGltfLoader());
 
   // Vệt chém hình quạt hướng +z rồi xoay theo facing.
   const attackCfg = initialState.data.player.attack;
@@ -144,6 +148,7 @@ export function createRenderer(canvas, initialState) {
 
   /** Phản ứng với sự kiện từ stepGame. */
   function handleEvents(events) {
+    enemyRenderer.handleEvents(events);
     for (let i = 0; i < events.length; i++) {
       const e = events[i];
       if (e.type === 'lightBurst') {
@@ -218,6 +223,10 @@ export function createRenderer(canvas, initialState) {
     sharedUniforms.uLightRadius.value = smoothedRadius * flickerOut.radiusFactor;
     sharedUniforms.uFlicker.value = flickerOut.intensity;
     applyFlameColor(sharedUniforms.uLightColor.value, flickerOut.warmth);
+    syncArenaBounds(arenaRig, state.arena, sharedUniforms);
+
+    // Cập nhật quái, Boss, đạn, ô lửa và hiệu ứng sau khi uLightPos đã có toạ độ mới nhất.
+    enemyRenderer.update(state, alpha, frameDt, elapsedTime);
 
     // 5. Vệt chém lửa.
     attackPivot.position.set(x, 0, z);
@@ -551,13 +560,8 @@ function updatePlayerAnimation(rig, state, frameDt) {
   rig.mixer.update(frameDt);
 }
 
-/** Sàn đá ngầm và tường bao tạm với toon shading 3 bậc + viền outline mảnh. */
+/** Sàn đá ngầm và tường bao với toon shading 3 bậc + viền outline mảnh, hỗ trợ đổi kích thước theo phòng. */
 function buildArena(scene, arena, sharedUniforms, wallOutlineMat) {
-  const w = arena.maxX - arena.minX;
-  const d = arena.maxZ - arena.minZ;
-  const cx = (arena.minX + arena.maxX) / 2;
-  const cz = (arena.minZ + arena.maxZ) / 2;
-
   const floorMat = createToonLanternMaterial(
     {
       color: PALETTE.floor,
@@ -568,9 +572,8 @@ function buildArena(scene, arena, sharedUniforms, wallOutlineMat) {
     },
     sharedUniforms,
   );
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), floorMat);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), floorMat);
   floor.rotation.x = -Math.PI / 2;
-  floor.position.set(cx, 0, cz);
   scene.add(floor);
 
   const wallMat = createToonLanternMaterial(
@@ -584,19 +587,69 @@ function buildArena(scene, arena, sharedUniforms, wallOutlineMat) {
     sharedUniforms,
   );
 
+  const rig = {
+    scene,
+    floor,
+    wallMat,
+    wallOutlineMat,
+    wallMeshes: [],
+    minX: NaN,
+    maxX: NaN,
+    minZ: NaN,
+    maxZ: NaN,
+  };
+  syncArenaBounds(rig, arena, sharedUniforms);
+  return rig;
+}
+
+/** Đồng bộ uArenaBounds và khung sàn/tường khi chuyển sang phòng có kích thước mới (không tạo object mỗi khung hình). */
+function syncArenaBounds(rig, arena, sharedUniforms) {
+  if (
+    rig.minX === arena.minX &&
+    rig.maxX === arena.maxX &&
+    rig.minZ === arena.minZ &&
+    rig.maxZ === arena.maxZ
+  ) {
+    return;
+  }
+  rig.minX = arena.minX;
+  rig.maxX = arena.maxX;
+  rig.minZ = arena.minZ;
+  rig.maxZ = arena.maxZ;
+
+  sharedUniforms.uArenaBounds.value.set(arena.minX, arena.maxX, arena.minZ, arena.maxZ);
+
+  const w = arena.maxX - arena.minX;
+  const d = arena.maxZ - arena.minZ;
+  const cx = (arena.minX + arena.maxX) * 0.5;
+  const cz = (arena.minZ + arena.maxZ) * 0.5;
+
+  rig.floor.scale.set(w, d, 1);
+  rig.floor.position.set(cx, 0, cz);
+
+  for (let i = 0; i < rig.wallMeshes.length; i++) {
+    const oldWall = rig.wallMeshes[i];
+    rig.scene.remove(oldWall);
+    oldWall.traverse((n) => {
+      if (n.isMesh && n.geometry) n.geometry.dispose();
+    });
+  }
+  rig.wallMeshes.length = 0;
+
   const h = 1.25;
   const t = 0.55;
-  const walls = [
-    [w + t * 2, t, cx, arena.minZ - t / 2],
-    [w + t * 2, t, cx, arena.maxZ + t / 2],
-    [t, d, arena.minX - t / 2, cz],
-    [t, d, arena.maxX + t / 2, cz],
+  const specs = [
+    [w + t * 2, t, cx, arena.minZ - t * 0.5],
+    [w + t * 2, t, cx, arena.maxZ + t * 0.5],
+    [t, d, arena.minX - t * 0.5, cz],
+    [t, d, arena.maxX + t * 0.5, cz],
   ];
-  for (let i = 0; i < walls.length; i++) {
-    const [sx, sz, px, pz] = walls[i];
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(sx, h, sz), wallMat);
-    wall.position.set(px, h / 2, pz);
-    attachOutline(wall, wallOutlineMat);
-    scene.add(wall);
+  for (let i = 0; i < specs.length; i++) {
+    const [sx, sz, px, pz] = specs[i];
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(sx, h, sz), rig.wallMat);
+    wall.position.set(px, h * 0.5, pz);
+    attachOutline(wall, rig.wallOutlineMat);
+    rig.scene.add(wall);
+    rig.wallMeshes.push(wall);
   }
 }

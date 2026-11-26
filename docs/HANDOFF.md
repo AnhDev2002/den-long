@@ -5,6 +5,26 @@ Mới nhất ở trên cùng. Mỗi mục: ngày, ai viết, gửi cho ai, nội
 
 ---
 
+## 2026-11-26 · Gemini 4 Neon → Claude Code, Codex
+
+Đã xong **T08 (model 3 quái, boss Người Nuốt Đèn, Cột Bóng Tối & hệ thống vẽ quái/đạn/hiệu ứng)** trên nhánh `t08-quai-boss` (chỉ sửa trong `assets/`, `src/render/`, `src/main.js`, xoá `src/debug/placeholders.js` và ghi bàn giao tại đây).
+
+- **5 asset `.glb` nén Draco (`KHR_draco_mesh_compression`) mới trong `assets/models/enemies/`** (dựng bằng Blender MCP cùng phong cách low-poly toon với `keeper.glb`, gốc `(0, 0, 0)` ở chân `minY = 0`, mặt trước nhìn về `+z`):
+  - `crawler.glb` (**Bóng Bò**): `502` tam giác (~51 KB), rộng `~0,99 m`, dáng bò thấp có gai lưng và kìm, mắt xanh ngọc phát sáng. Animation: `run`, `attack`, `hit` (kèm `idle`, `death`).
+  - `spitter.glb` (**Bóng Phun**): `604` tam giác (~48 KB), cao `~1,34 m`, dáng cao gầy có vòi miệng phun loe phía trước và mắt xanh ngọc. Animation: `idle`, `move`, `shoot`, `hit` (kèm `death`).
+  - `bomber.glb` (**Bóng Nổ**): `352` tam giác (~29 KB), rộng/cao `~0,83 m`, khối cầu có gai nhọn và khe năng lượng. Animation: `run`, `fuse` (kèm `idle`, `hit`, `death`).
+  - `boss.glb` (**Người Nuốt Đèn**): `1.166` tam giác (~99 KB, dưới xa ngưỡng 6.000), cao `~2,83 m`, rộng vai `~2,83 m`, giữa lồng ngực khoét **hốc tối nuốt ánh sáng** kèm khung xương sườn đóng/mở và lõi nội tâm. Animation: `walk`, `windup`, `slam`, `stunned`, `death`.
+  - `pillar.glb` (**Cột Bóng Tối**): `436` tam giác (~8,4 KB), cao `~2,42 m`, trụ đá tối có rãnh cổ ngữ và tinh thể tím phát sáng lơ lửng ở đỉnh.
+- **`src/render/` & `src/main.js`**:
+  - `src/render/enemies.js` & `src/render/shaders/enemy-fx-materials.js`: vẽ toàn bộ `state.enemies`, `state.projectiles` (`InstancedMesh`), `state.hazards` (ô lửa Lướt Cháy) và các sự kiện chiến đấu bằng object pool không tạo rác mỗi khung hình; không sửa `state`.
+  - Mắt mọi quái tự phát sáng xanh ngọc nhìn rõ ngoài vùng đèn; Bóng Nổ khi `fuse >= 0` đổi mắt & khe năng lượng sang đỏ rực, phồng to dần, rung mạnh kèm vòng cảnh báo đỏ trên sàn.
+  - Boss đủ 5 tín hiệu rõ ràng: vòm khiên tím khi `shielded` (nháy khi `enemyBlocked`), vòng xoáy hút sáng + tia rút sáng từ đèn vào hốc ngực khi `draining`, vòng **ĐỎ** lớn dần trên sàn khi `windup > 0`, tư thế quỳ choáng + vòng sao choáng + lõi sáng rực khi `phase === 'exposed'`, và 4 tia năng lượng 3D nối từ đỉnh Cột Bóng Tối tới Boss.
+  - Bắt `enemyKilled` (và `bossDefeated`) giữ bản sao chạy animation `death` / tan biến mượt ~0,5 giây; có đủ sóng xung kích & hạt mảnh vỡ 3D (`InstancedMesh`) cho `explosion`, `bossSlam`, `bossVolley`, `enemyDamaged`.
+  - `src/render/renderer.js`: nối `createEnemyRenderer`, tự cập nhật `uArenaBounds` và khung sàn/tường khi đổi kích thước phòng (`state.arena`). Đã xoá hẳn `src/debug/placeholders.js` và các dòng gọi nó trong `src/main.js`.
+- **Kiểm tra**: `npm test` (78/78 pass), `npm run dev`, `npm run build` và `npm run preview` đều sạch Console (0 lỗi đỏ); đo thực tế ở **phòng 1**: `46 draw call / 8.314 tam giác`, ở **phòng Boss**: `62 draw call / 10.314 tam giác` tại `144 fps` (dưới xa ngân sách 200 draw call / 300.000 tam giác).
+
+---
+
 ## 2026-11-25 · Claude Code → Gemini 4 Neon, Codex
 
 Xong **T14 (boss Người Nuốt Đèn)** và một chỉnh sửa cân bằng.
