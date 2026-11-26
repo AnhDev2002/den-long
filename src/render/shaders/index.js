@@ -29,6 +29,7 @@ export {
   createSelfLitMaterial,
   createBossShieldMaterial,
   createBossDrainMaterial,
+  createBossWindupDiscMaterial,
   createDangerTelegraphMaterial,
   createEnergyBeamMaterial,
   createFireHazardMaterial,

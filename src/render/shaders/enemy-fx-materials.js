@@ -104,6 +104,7 @@ void main() {
 const SHIELD_FRAGMENT = /* glsl */ `
 uniform float uTime;
 uniform float uHitPulse;
+uniform float uDimFactor;
 uniform vec3 uColor;
 
 varying vec3 vWorldNormal;
@@ -122,11 +123,11 @@ void main() {
   float hexWave = 0.5 + 0.5 * sin(vLocalPos.x * 12.0 + vLocalPos.z * 12.0 + uTime * 3.2);
   float groundRim = smoothstep(-0.42, -0.56, vLocalPos.y);
 
-  float alpha = fresnel * (0.42 + 0.18 * bands) + groundRim * 0.52 + hexWave * 0.05 + uHitPulse * 0.42;
+  float alpha = (fresnel * (0.42 + 0.18 * bands) + groundRim * 0.52 + hexWave * 0.05 + uHitPulse * 0.42) * uDimFactor;
   vec3 rimHighlight = vec3(0.92, 0.80, 1.0);
   vec3 col = mix(uColor, rimHighlight, clamp(fresnel * 0.65 + uHitPulse * 0.7 + groundRim * 0.4, 0.0, 1.0));
 
-  gl_FragColor = vec4(col * (1.25 + uHitPulse * 0.9), clamp(alpha, 0.0, 0.92));
+  gl_FragColor = vec4(col * (1.25 + uHitPulse * 0.9) * uDimFactor, clamp(alpha, 0.0, 0.92));
 }
 `;
 
@@ -142,6 +143,7 @@ export function createBossShieldMaterial(sharedUniforms) {
     uniforms: {
       uTime: { value: sharedUniforms.uTime.value },
       uHitPulse: { value: 0.0 },
+      uDimFactor: { value: 1.0 },
       uColor: { value: new THREE.Color(0x945cff) },
     },
   });
@@ -161,6 +163,7 @@ void main() {
 const DRAIN_FRAGMENT = /* glsl */ `
 uniform float uTime;
 uniform float uDraining;
+uniform float uDimFactor;
 
 varying vec2 vLocal;
 
@@ -180,14 +183,14 @@ void main() {
 
   float idleAlpha = outerRim * dashed * 0.34 + smoothstep(0.85, 1.0, r) * 0.05;
   float activeAlpha = outerRim * 0.85 + (spiral * 0.22 + inwardRing * 0.34) * (1.0 - r * 0.25);
-  float alpha = mix(idleAlpha, activeAlpha, uDraining);
+  float alpha = mix(idleAlpha, activeAlpha, uDraining) * uDimFactor;
   if (alpha <= 0.004) discard;
 
   vec3 violetCol = vec3(0.64, 0.36, 1.0);
   vec3 stolenGold = vec3(1.0, 0.76, 0.36);
   vec3 col = mix(violetCol, stolenGold, uDraining * inwardRing * 0.65);
 
-  gl_FragColor = vec4(col * (1.1 + uDraining * 0.45), alpha);
+  gl_FragColor = vec4(col * (1.1 + uDraining * 0.45) * uDimFactor, alpha);
 }
 `;
 
@@ -203,10 +206,66 @@ export function createBossDrainMaterial(sharedUniforms) {
     uniforms: {
       uTime: { value: sharedUniforms.uTime.value },
       uDraining: { value: 0.0 },
+      uDimFactor: { value: 1.0 },
     },
   });
   bindSharedUniforms(mat, sharedUniforms, ['uTime']);
   return mat;
+}
+
+const BOSS_SLAM_WINDUP_FRAGMENT = /* glsl */ `
+uniform float uProgress;
+uniform float uBlink;
+
+varying vec2 vLocal;
+
+void main() {
+  float r = length(vLocal);
+  if (r > 1.0) discard;
+
+  // Khử răng cưa sắc gọn đúng biên r = 1.0 (tương ứng chính xác slamRadius trên mặt đất).
+  float discEdge = 1.0 - smoothstep(0.985, 1.0, r);
+  float outerRim = smoothstep(0.91, 0.965, r) * discEdge;
+
+  // Vòng sóng nội lực chạy từ tâm ra mép theo tiến trình gồng để cảm nhận thời điểm nổ đòn,
+  // nhưng TOÀN BỘ đĩa r <= 1.0 luôn là đĩa đặc màu đỏ đậm!
+  float pulseR = clamp(uProgress, 0.04, 1.0);
+  float innerPulseBand = smoothstep(pulseR - 0.09, pulseR - 0.01, r)
+                       * (1.0 - smoothstep(pulseR - 0.01, pulseR + 0.025, r));
+
+  // Đỏ huyết dụ đậm làm nền đặc + nhấp nháy nhanh dần sang đỏ tươi rực cảnh báo khẩn cấp!
+  vec3 darkCrimson = vec3(0.58, 0.018, 0.024);
+  vec3 vividCrimson = vec3(0.96, 0.06, 0.05);
+  vec3 brightRimCol = vec3(1.0, 0.28, 0.14);
+
+  vec3 baseDisc = mix(darkCrimson, vividCrimson, uBlink * (0.55 + 0.45 * uProgress));
+  vec3 col = mix(baseDisc, brightRimCol, clamp(outerRim * 0.85 + innerPulseBand * 0.55, 0.0, 1.0));
+
+  // Độ đặc cao (0.76 -> 0.94) dùng NormalBlending để đè hẳn lên nền sàn và nổi bật nhất cảnh!
+  float alpha = mix(0.74, 0.93, uBlink * (0.5 + 0.5 * uProgress) + outerRim * 0.25) * discEdge;
+
+  gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.95));
+  #include <colorspace_fragment>
+}
+`;
+
+/**
+ * Đĩa đặc màu ĐỎ ĐẬM rộng đúng slamRadius, nhấp nháy nhanh dần khi Boss gồng đập đất (windup > 0).
+ * Dùng NormalBlending (không cộng màu) để màu đỏ đậm đặc, sắc nét và nổi bật nhất toàn cảnh.
+ */
+export function createBossWindupDiscMaterial() {
+  return new THREE.ShaderMaterial({
+    vertexShader: DISC_VERTEX,
+    fragmentShader: BOSS_SLAM_WINDUP_FRAGMENT,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.NormalBlending,
+    uniforms: {
+      uProgress: { value: 0.0 },
+      uBlink: { value: 0.0 },
+    },
+  });
 }
 
 const WINDUP_FRAGMENT = /* glsl */ `
@@ -276,6 +335,7 @@ void main() {
 
 const BEAM_FRAGMENT = /* glsl */ `
 uniform float uTime;
+uniform float uDimFactor;
 uniform vec3 uColorA;
 uniform vec3 uColorB;
 
@@ -288,9 +348,9 @@ void main() {
   // Luồng xung năng lượng chạy dọc từ cột (vUv.y = 0) vào khiên boss (vUv.y = 1).
   float pulse = 0.55 + 0.45 * sin(vUv.y * 18.0 - uTime * 10.0);
   float endFade = smoothstep(0.0, 0.08, vUv.y) * smoothstep(1.0, 0.92, vUv.y);
-  float alpha = (0.35 + 0.65 * core) * (0.65 + 0.35 * pulse) * endFade;
+  float alpha = (0.35 + 0.65 * core) * (0.65 + 0.35 * pulse) * endFade * uDimFactor;
   vec3 col = mix(uColorA, uColorB, core * pulse);
-  gl_FragColor = vec4(col * 1.5, alpha);
+  gl_FragColor = vec4(col * 1.5 * uDimFactor, alpha);
 }
 `;
 
@@ -304,6 +364,7 @@ export function createEnergyBeamMaterial(colorA, colorB, sharedUniforms) {
     blending: THREE.AdditiveBlending,
     uniforms: {
       uTime: { value: sharedUniforms.uTime.value },
+      uDimFactor: { value: 1.0 },
       uColorA: { value: new THREE.Color(colorA) },
       uColorB: { value: new THREE.Color(colorB) },
     },

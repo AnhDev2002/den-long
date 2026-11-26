@@ -14,6 +14,7 @@ import {
   createSelfLitMaterial,
   createBossShieldMaterial,
   createBossDrainMaterial,
+  createBossWindupDiscMaterial,
   createDangerTelegraphMaterial,
   createEnergyBeamMaterial,
   createFireHazardMaterial,
@@ -172,11 +173,11 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
   bossDrainMesh.renderOrder = 1;
   scene.add(bossDrainMesh);
 
-  const bossWindupMat = createDangerTelegraphMaterial(sharedUniforms);
+  const bossWindupMat = createBossWindupDiscMaterial();
   const bossWindupMesh = new THREE.Mesh(unitDiscGeo, bossWindupMat);
   bossWindupMesh.rotation.x = -Math.PI / 2;
   bossWindupMesh.visible = false;
-  bossWindupMesh.renderOrder = 2;
+  bossWindupMesh.renderOrder = 4;
   scene.add(bossWindupMesh);
 
   const stunHaloGroup = new THREE.Group();
@@ -382,6 +383,8 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
 
   let syncStamp = 0;
   let shieldHitPulse = 0;
+  let bossWindupBlinkPhase = 0;
+  let bossIsWindingUp = false;
   let bossDefeatedFlag = false;
   let lastStateRef = null;
   let rngState = 0x9e3779b9;
@@ -805,6 +808,8 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
             rig.hitRecoilTimer = 0.22;
             rig.pendingHit = true;
           }
+          // Rung cực nhẹ (biên độ <= 0,02) chỉ khi đòn thực sự trúng quái, không rung khi chém hụt.
+          if (onCameraShake) onCameraShake(0.018, 0.08);
           if (ev.pos) {
             const hitY = rig?.type === 'boss' ? 1.35 : rig?.type === 'pillar' ? 1.2 : 0.55;
             spawnSparks(ev.pos.x, hitY, ev.pos.z, 9, 0xfff0b8, 2.4, 5.6, 0.078, 0.26, 2.6, 11.0);
@@ -911,7 +916,6 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
           break;
         }
         case 'bossEnraged': {
-          if (onCameraShake) onCameraShake(0.18, 0.30);
           if (ev.pos) {
             spawnWave(ev.pos.x, 0.1, ev.pos.z, 0.5, 4.2, 0.48, 0xff38b8);
             spawnSparks(ev.pos.x, 1.6, ev.pos.z, 20, 0xff4ad8, 2.8, 6.5, 0.10, 0.48, 3.8, 7.5);
@@ -920,7 +924,6 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
         }
         case 'bossDefeated': {
           bossDefeatedFlag = true;
-          if (onCameraShake) onCameraShake(0.32, 0.48);
           break;
         }
         default:
@@ -949,8 +952,19 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
     let liveBossX = 0;
     let liveBossZ = 0;
 
-    // 1. Đồng bộ mọi quái còn sống trong state.enemies.
+    // Nhận diện trước trạng thái Boss đang gồng để làm mờ toàn bộ các vòng khác trong cảnh.
     const enemies = state.enemies;
+    bossIsWindingUp = false;
+    for (let i = 0; i < enemies.length; i++) {
+      const check = enemies[i];
+      if (check.type === 'boss' && check.spawnTime <= 0 && check.windup > 0) {
+        bossIsWindingUp = true;
+        break;
+      }
+    }
+    const otherRingsDim = bossIsWindingUp ? 0.18 : 1.0;
+
+    // 1. Đồng bộ mọi quái còn sống trong state.enemies.
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
       let rig = activeRigs.get(e.id);
@@ -982,7 +996,7 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
           sr.mesh.position.set(ix, 0.035, iz);
           const ringR = (e.radius || 0.45) * (1.55 - 0.35 * clamped);
           sr.mesh.scale.set(ringR, ringR, 1);
-          sr.mat.uniforms.uOpacity.value = 0.72 * (1 - clamped);
+          sr.mat.uniforms.uOpacity.value = 0.72 * (1 - clamped) * otherRingsDim;
         }
       }
 
@@ -1023,7 +1037,7 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
           br.mesh.position.set(ix, 0.045, iz);
           br.mesh.scale.set(explosionCfgR, explosionCfgR, 1);
           br.mat.uniforms.uProgress.value = fuseProgress;
-          br.mat.uniforms.uIntensity.value = strobeOn ? 0.92 : 0.58;
+          br.mat.uniforms.uIntensity.value = (strobeOn ? 0.92 : 0.58) * otherRingsDim;
         }
       } else {
         restoreRigMaterials(rig, isFlashingHit ? 1 : 0, bossExposed, bossEnraged);
@@ -1121,14 +1135,14 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
     }
 
     // 3. Cập nhật đặc trưng của Thôn Đăng Ma (Boss).
-    updateBossVisuals(state, liveBoss, liveBossX, liveBossZ, elapsedTime);
+    updateBossVisuals(state, liveBoss, liveBossX, liveBossZ, frameDt, elapsedTime);
 
     // 4. Cập nhật đạn (InstancedMesh) và ô lửa Lướt Cháy.
     updateProjectilesInstanced(state.projectiles, alpha, elapsedTime);
-    updateHazardsPool(state.hazards);
+    updateHazardsPool(state.hazards, otherRingsDim);
 
     // 5. Cập nhật sóng xung kích, tia lửa và đám khói tan biến.
-    updateWavesSparksAndSmoke(frameDt);
+    updateWavesSparksAndSmoke(frameDt, otherRingsDim);
   }
 
   function updateEnemyAnimation(rig, e, state, frameDt, elapsedTime, fuseCfgTime) {
@@ -1263,7 +1277,7 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
     mesh.scale.set(thicknessScale, len, thicknessScale);
   }
 
-  function updateBossVisuals(state, boss, bx, bz, elapsedTime) {
+  function updateBossVisuals(state, boss, bx, bz, frameDt, elapsedTime) {
     bossShieldMesh.visible = false;
     bossDrainMesh.visible = false;
     bossWindupMesh.visible = false;
@@ -1275,6 +1289,13 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
 
     if (boss && boss.spawnTime <= 0) {
       const cfg = state.data.enemies.boss;
+      const windingUp = boss.windup > 0;
+
+      // Trong lúc Boss gồng đập đất, làm mờ mạnh vòng hút sáng, khiên tím và các tia phụ để đĩa ĐỎ nổi bật nhất!
+      bossDrainMat.uniforms.uDimFactor.value = windingUp ? 0.14 : 1.0;
+      bossShieldMat.uniforms.uDimFactor.value = windingUp ? 0.22 : 1.0;
+      pillarBeamMat.uniforms.uDimFactor.value = windingUp ? 0.20 : 1.0;
+      siphonBeamMat.uniforms.uDimFactor.value = windingUp ? 0.16 : 1.0;
 
       if (boss.shielded) {
         bossShieldMesh.visible = true;
@@ -1297,13 +1318,19 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
         orientBeam(siphonBeamMesh, lp.x, lp.y, lp.z, bx, 1.62, bz, pulse);
       }
 
-      if (boss.windup > 0) {
-        bossWindupMesh.visible = true;
-        bossWindupMesh.position.set(bx, 0.052, bz);
-        bossWindupMesh.scale.set(cfg.slamRadius, cfg.slamRadius, 1);
+      if (windingUp) {
         const progress = Math.max(0, Math.min(1, 1 - boss.windup / Math.max(0.05, cfg.slamWindup)));
+        // Tần số nhấp nháy của đĩa đặc màu ĐỎ ĐẬM tăng nhanh dần từ 4.5 Hz lên ~30 Hz sát lúc đập đất!
+        const blinkHz = 4.5 + progress * progress * 25.5;
+        bossWindupBlinkPhase += frameDt * blinkHz * Math.PI * 2;
+
+        bossWindupMesh.visible = true;
+        bossWindupMesh.position.set(bx, 0.058, bz);
+        bossWindupMesh.scale.set(cfg.slamRadius, cfg.slamRadius, 1);
         bossWindupMat.uniforms.uProgress.value = progress;
-        bossWindupMat.uniforms.uIntensity.value = 1.0;
+        bossWindupMat.uniforms.uBlink.value = 0.5 + 0.5 * Math.sin(bossWindupBlinkPhase);
+      } else {
+        bossWindupBlinkPhase = 0;
       }
 
       if (boss.phase === 'exposed') {
@@ -1388,7 +1415,7 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
     }
   }
 
-  function updateHazardsPool(hazards) {
+  function updateHazardsPool(hazards, otherRingsDim = 1.0) {
     for (let i = 0; i < hazards.length; i++) {
       const h = hazards[i];
       let slot = activeHazards.get(h.id);
@@ -1408,7 +1435,8 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
       slot.lastSeenStamp = syncStamp;
       slot.mesh.position.set(h.pos.x, 0.038, h.pos.z);
       slot.mesh.scale.set(h.radius, h.radius, 1);
-      slot.mat.uniforms.uLife.value = h.duration > 0 ? Math.max(0, h.time / h.duration) : 0;
+      slot.mat.uniforms.uLife.value =
+        (h.duration > 0 ? Math.max(0, h.time / h.duration) : 0) * otherRingsDim;
     }
 
     for (const [id, slot] of activeHazards) {
@@ -1420,7 +1448,7 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
     }
   }
 
-  function updateWavesSparksAndSmoke(frameDt) {
+  function updateWavesSparksAndSmoke(frameDt, otherRingsDim = 1.0) {
     for (let i = activeWaves.length - 1; i >= 0; i--) {
       const w = activeWaves[i];
       w.age += frameDt;
@@ -1433,7 +1461,7 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
       const eased = 1 - (1 - t) * (1 - t);
       const r = w.startR + (w.endR - w.startR) * eased;
       w.mesh.scale.set(r, r, 1);
-      w.mat.uniforms.uOpacity.value = 1 - t;
+      w.mat.uniforms.uOpacity.value = (1 - t) * otherRingsDim;
     }
 
     let liveSparks = 0;
@@ -1547,7 +1575,9 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
     for (let i = 0; i < MAX_BOMBER_RINGS; i++) bomberRings[i].mesh.visible = false;
     for (let i = 0; i < MAX_SPAWN_RINGS; i++) spawnRings[i].mesh.visible = false;
     bossDefeatedFlag = false;
+    bossIsWindingUp = false;
+    bossWindupBlinkPhase = 0;
   }
 
-  return { handleEvents, update, clear: clearAll };
+  return { handleEvents, update, clear: clearAll, isBossWindingUp: () => bossIsWindingUp };
 }

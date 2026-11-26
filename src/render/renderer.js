@@ -192,7 +192,6 @@ export function createRenderer(canvas, initialState) {
         burstAnim.x = e.pos.x;
         burstAnim.z = e.pos.z;
         burstSpentThisFrame = true;
-        triggerCameraShake(0.09, 0.20);
       } else if (e.type === 'attack') {
         // Đảo xen kẽ 2 biến thể chém phải -> trái (+1) và trái -> phải (-1).
         playerRig.slashVariant = 1 - playerRig.slashVariant;
@@ -241,7 +240,6 @@ export function createRenderer(canvas, initialState) {
     if (curLightVal < prevLightValue - 0.5 && !burstSpentThisFrame && state.status === 'playing') {
       playerRig.hitHoldTimer = 0.25;
       playerRig.pendingHitRestart = true;
-      triggerCameraShake(0.11, 0.18);
     } else if (curLightVal > prevLightValue + 1.0) {
       playerRig.hitHoldTimer = 0;
     }
@@ -252,11 +250,12 @@ export function createRenderer(canvas, initialState) {
     updatePlayerAnimation(playerRig, state, frameDt, x, z);
     updateDashAfterimages(playerRig, frameDt);
 
-    // Nhấp nháy nhẹ nhân vật khi đang miễn sát thương sau khi trúng đòn (state.player.invulnerable > 0).
-    if (p.invulnerable > 0 && p.dash.time <= 0 && state.status === 'playing') {
-      playerRig.motionPivot.visible = Math.sin(elapsedTime * 38.0) > -0.25;
-    } else {
-      playerRig.motionPivot.visible = true;
+    // Nhấp nháy riêng phần THÂN nhân vật khi miễn sát thương sau khi trúng đòn; lõi lửa đèn lồng luôn hiện!
+    const bodyVisible =
+      !(p.invulnerable > 0 && p.dash.time <= 0 && state.status === 'playing') ||
+      Math.sin(elapsedTime * 38.0) > -0.25;
+    for (let i = 0; i < playerRig.bodyBlinkMeshes.length; i++) {
+      playerRig.bodyBlinkMeshes[i].visible = bodyVisible;
     }
 
     // Cập nhật ma trận thế giới để lấy đúng toạ độ thực của tâm đèn lồng.
@@ -315,15 +314,16 @@ export function createRenderer(canvas, initialState) {
       attackPivot.visible = false;
     }
 
-    // 6. Vòng bùng sáng và ánh sáng lan toả trên sàn/tường.
+    // 6. Vòng bùng sáng và ánh sáng lan toả trên sàn/tường (làm mờ vòng nếu Boss đang gồng đập đất).
     const burstT = burstAnim.start >= 0 ? (elapsedTime - burstAnim.start) / burstAnim.duration : -1;
     if (burstT >= 0 && burstT <= 1) {
       const eased = 1 - (1 - burstT) * (1 - burstT);
       const currentBurstR = 0.35 + eased * burstAnim.radius;
+      const ringDim = enemyRenderer.isBossWindingUp() ? 0.20 : 1.0;
       burstRing.visible = true;
       burstRing.scale.set(currentBurstR, currentBurstR, 1);
       burstRing.position.set(burstAnim.x, 0.07, burstAnim.z);
-      burstMat.uniforms.uOpacity.value = 0.95 * (1 - burstT);
+      burstMat.uniforms.uOpacity.value = 0.95 * (1 - burstT) * ringDim;
 
       sharedUniforms.uBurstPos.value.set(burstAnim.x, 0.2, burstAnim.z);
       sharedUniforms.uBurstRadius.value = currentBurstR;
@@ -459,6 +459,7 @@ function buildPlayerRig(scene, sharedUniforms, charOutlineMat, cageOutlineMat) {
     shadowMesh,
     fallbackAnchor,
     lanternBone: null,
+    bodyBlinkMeshes: [],
     halo,
     dashGhosts,
     ghostCursor: 0,
@@ -518,14 +519,17 @@ function buildPlayerRig(scene, sharedUniforms, charOutlineMat, cageOutlineMat) {
           return;
         }
 
-        if (name.includes('Eyes')) {
-          node.material = eyeMat;
-          return;
-        }
-
         if (name.includes('LanternCage')) {
           node.material = cageMat;
           attachOutline(node, cageOutlineMat);
+          return;
+        }
+
+        // Các mảng thuộc thân nhân vật sẽ nhấp nháy khi miễn sát thương, còn đèn lồng & lõi lửa luôn hiện.
+        rig.bodyBlinkMeshes.push(node);
+
+        if (name.includes('Eyes')) {
+          node.material = eyeMat;
           return;
         }
 
