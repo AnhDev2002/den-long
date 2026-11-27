@@ -36,6 +36,33 @@ export const TEXT = Object.freeze({
     paused: 'Tạm dừng',
   }),
 
+  camp: Object.freeze({
+    title: 'Hộ Đăng Các',
+    enter: 'Về trại',
+    start: 'Bắt đầu lượt',
+    upgrades: 'Nâng cấp vĩnh viễn',
+    stats: 'Thống kê',
+    runs: 'Lượt đã chơi',
+    wins: 'Số lần thắng',
+    furthest: 'Phòng xa nhất',
+    fastest: 'Thắng nhanh nhất',
+    noRecord: '—',
+    level: (level, max) => `Cấp ${level}/${max}`,
+    buy: price => `Mua · ${price} Hồn Tro`,
+    max: 'Đã tối đa',
+    reset: 'Xoá dữ liệu lưu',
+    confirmReset: 'Xoá toàn bộ Hồn Tro, nâng cấp và thống kê đã lưu?',
+    startingCard: name => `Đăng Tâm đầu lượt · ${name}`,
+  }),
+
+  meta: Object.freeze({
+    'quang-hai': { name: 'Quang Hải', description: 'Tăng 10 Linh Quang tối đa mỗi cấp.' },
+    'viem-phong': { name: 'Viêm Phong', description: 'Tăng 10% sát thương Hỏa Trảm mỗi cấp.' },
+    'tu-quang': { name: 'Tụ Quang', description: 'Mỗi cấp hồi thêm 5 Linh Quang khi dọn phòng.' },
+    'vo-anh': { name: 'Vô Ảnh', description: 'Giảm 10% thời gian hồi Ảnh Bộ mỗi cấp.' },
+    'khai-tam': { name: 'Khai Tâm', description: 'Nhận một Đăng Tâm ngẫu nhiên khi bắt đầu mỗi lượt.' },
+  }),
+
   ui: Object.freeze({
     room: 'Phòng',
     wave: 'Đợt',

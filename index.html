@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Đèn Lồng Cuối Cùng</title>
+    <title data-text="gameTitle"></title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/src/ui/game.css" />
   </head>
@@ -41,6 +41,7 @@
             <button type="button" id="start" data-text="ui.start"></button>
             <button type="button" id="resume" data-text="ui.resume" hidden></button>
             <button type="button" id="restart" data-text="ui.restart" hidden></button>
+            <button type="button" id="enter-camp" data-text="camp.enter"></button>
           </div>
         </div>
       </div>
@@ -48,6 +49,31 @@
         <li><kbd>WASD / ↑↓←→</kbd> <span data-text="ui.move"></span></li><li><kbd>Chuột trái</kbd> <span data-text="skills.attack"></span></li>
         <li><kbd>Chuột phải</kbd> <span data-text="skills.burst"></span></li><li><kbd>Shift</kbd> <span data-text="skills.dash"></span></li><li><kbd>P</kbd> <span data-text="ui.pause"></span></li>
       </ul>
+      <section id="camp" aria-labelledby="camp-title" hidden>
+        <header class="camp-header">
+          <h1 id="camp-title" data-text="camp.title"></h1>
+          <div class="camp-purse"><span data-text="resources.ash"></span><strong id="camp-ash" aria-live="polite"></strong></div>
+        </header>
+        <div class="camp-body">
+          <section aria-labelledby="camp-upgrades">
+            <h2 id="camp-upgrades" data-text="camp.upgrades"></h2>
+            <ul id="camp-items"></ul>
+          </section>
+          <aside aria-labelledby="camp-stats">
+            <h2 id="camp-stats" data-text="camp.stats"></h2>
+            <dl>
+              <div><dt data-text="camp.runs"></dt><dd id="camp-runs"></dd></div>
+              <div><dt data-text="camp.wins"></dt><dd id="camp-wins"></dd></div>
+              <div><dt data-text="camp.furthest"></dt><dd id="camp-furthest"></dd></div>
+              <div><dt data-text="camp.fastest"></dt><dd id="camp-fastest"></dd></div>
+            </dl>
+          </aside>
+        </div>
+        <footer class="actions camp-actions">
+          <button type="button" id="camp-reset" data-text="camp.reset"></button>
+          <button type="button" id="camp-start" data-text="camp.start"></button>
+        </footer>
+      </section>
     </dialog>
     <div id="restore" role="status" hidden></div>
     <div id="wave-banner" role="status" hidden></div>
