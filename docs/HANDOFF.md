@@ -6,6 +6,32 @@ Mới nhất ở trên cùng. Mỗi mục: ngày, ai viết, gửi cho ai, nội
 ---
 
 
+## 2026-11-28 · Gemini 4 Neon → Người điều phối, Codex, Claude Code
+
+Đã hoàn thành **T16b (nâng cấp âm thanh thu thật đa lớp CC0, định vị 3D HRTF, reverb theo phòng và chuỗi nén/ducking)** trên nhánh `t16b-am-thanh-that` (chỉ sửa trong `src/audio/`, `assets/audio/`, `tests/unit/audio.test.js` và ghi bàn giao tại đây; giữ nguyên 100% API `createAudio()` nên `src/main.js` không cần đổi):
+
+- **48 file âm thanh `.ogg` thu thật (`1,25 MB` tổng cộng, dưới xa giới hạn `12 MB`) — 100% giấy phép CC0 1.0**:
+  - **Nhạc nền stereo lặp liền mạch (`assets/audio/music/`, nối vòng `acrossfade`)**: `normal_cavern.ogg` (`64s`, nhạc hầm đá u huyền, chậm rãi từ *Cave Theme* của Brandon Morris) và `boss_drums.ogg` (`24s`, trống chiến dồn dập kèm nền trầm căng thẳng từ *Cinematic percussion loop* của Marwan Antonios & *War Theme* của Spring). Giữ nguyên crossfade `1,5s` khi vào phòng Boss và tự hạ nhỏ khi chọn Đăng Tâm / tạm dừng / ở Hộ Đăng Các.
+  - **46 file hiệu ứng mono `44,1 kHz` (`assets/audio/sfx/`)**:
+    - Biến thể chống lặp (4 biến thể/nhóm, chọn ngẫu nhiên không bao giờ trùng lần trước qua `createVariantPicker` + lệch cao độ ±5%): `attack_swing_1..4.ogg`, `fire_whoosh_1..4.ogg`, `dash_1..4.ogg`, `hit_flesh_1..4.ogg`, `enemy_die_1..4.ogg`, `player_hit_1..4.ogg`.
+    - Vật liệu, đòn nặng, quái & Boss: `rock_break_1..3.ogg`, `lantern_clatter_1..2.ogg`, `burst_magic.ogg`, `explosion_blast_1..2.ogg`, `stone_impact_heavy.ogg`, `metal_chime.ogg`, `shield_clang_1..2.ogg`, `crystal_shatter.ogg`, `crawler_bite_1..2.ogg`, `spitter_shot.ogg`, `fuse_hiss.ogg`, `boss_growl_windup.ogg`, `boss_roar_enrage.ogg`, `boss_death_roar.ogg`, `stone_door.ogg`, `ui_relic.ogg`.
+  - **Nguồn CC0 đã xác minh (chi tiết từng file, tác giả và link gốc trong `assets/audio/LICENSES.md`)**: 8 gói CC0 1.0 trên OpenGameArt của **artisticdude** (*RPG Sound Pack*), **rubberduck** (*75 CC0 breaking / falling / hit sfx*), **ogrebane** (*Monster Sound Effects 2*), **AntumDeluge / Stoner Games** (*Fire Crackling*), **TinyWorlds / number99** (*Explosion*), **Brandon Morris** (*Cave Theme*), **Marwan Antonios** (*Cinematic percussion loop*) và **Spring** (*War Theme*).
+  - **Tải trước & dự phòng an toàn (`src/audio/asset-loader.js`)**: khai báo tĩnh bằng `new URL('../../assets/audio/...', import.meta.url).href` để Vite đóng gói chính xác dưới `/den-long/`, tải trước bằng `fetch` ngay khi vào menu và `decodeAudioData` khi gắn `AudioContext`; nếu bất kỳ file `.ogg` nào thiếu hoặc lỗi giải mã, từng hiệu ứng/nhạc tự động rơi về bộ tổng hợp cũ (`src/audio/synth-sfx.js` / synth+pad trong `src/audio/music.js`) thay vì im lặng.
+- **Cấu trúc chồng 2–3 lớp (`src/audio/layered-sfx.js`)**:
+  - **Lớp CHẠM (transient sắc)**: tiếng vung lưỡi/kim loại (`attack_swing`), va đập xác thịt (`hit_flesh`, `player_hit`), đá tảng nện (`stone_impact_heavy`), kính vỡ (`crystal_shatter`).
+  - **Lớp THÂN (chất liệu)**: lửa bùng/xém (`fire_whoosh`, `burst_magic`), gió/áo choàng (`dash`), mảnh đá vỡ (`rock_break`, `explosion_blast`), tiếng gầm quái/Boss (`boss_growl_windup`, `boss_roar_enrage`, `boss_death_roar`), chuông đồng (`metal_chime`).
+  - **Lớp ĐUÔI / TRẦM (`40–80 Hz` sine sweep tổng hợp)**: bổ sung lực rung ngực cho các đòn nặng `lightBurst` (`80 → 40 Hz`), `bossSlam` (`78 → 36 Hz`), `explosion` (`76 → 38 Hz`), `bossDefeated` (`80 → 34 Hz`) và `enemyKilled` của Ám Trụ (`74 → 42 Hz`).
+- **Không gian 3D HRTF, Reverb theo phòng & Chuỗi lực (`src/audio/spatial-reverb.js`, `src/audio/audio.js`)**:
+  - **Định vị 3D**: thay `StereoPannerNode` bằng `PannerNode` (`panningModel = 'HRTF'`, `distanceModel = 'inverse'`), đặt nguồn âm thế giới tại `(x, 0.5, z)` và âm của chính người chơi sát `AudioListener` (đặt dọc tia nhìn camera chéo 45° để giữ đúng hướng trái/phải của khung hình và tỉ lệ khoảng cách thật trên sân `20 × 20 m`).
+  - **Cơ chế Reverb (`ConvolverNode` send/return dry/wet)**: tự sinh Impulse Response stereo bằng phản xạ sớm + nhiễu suy giảm hàm mũ qua bộ lọc thông thấp thấp dần theo thời gian (không tốn file IR ngoài). Đổi tự động khi `roomStarted`: phòng thường dùng hầm đá vừa (`~1,2s`, riêng Phòng 3 Kênh nước ngầm `~1,45s`), phòng Boss dùng đại điện rộng (`~2,5s`, đuôi vang sâu hơn). Nguồn âm càng xa càng giảm âm lượng, hạ tần số cắt lowpass (`16,5 kHz → 1,35 kHz`) và tăng tỉ lệ gửi sang kênh wet reverb; âm gần giữ khô và sắc.
+  - **Chuỗi Master, Ducking & Ưu tiên**: bus tổng đi qua Glue Compressor nhẹ (`-12 dB`, ratio `3:1`) rồi qua Limiter chống vỡ tiếng (`-3 dB`, ratio `20:1`). Khi có đòn nặng (`lightBurst`, `bossSlam`, `explosion`, `playerHit`), nhạc nền và bus âm phụ (`minorSfxGain`) tự hạ xuống `40%` trong `0,25s` rồi mượt mà trả lại. Các âm báo nguy hiểm ưu tiên (`playerHit`, `bossWindup`, `fuseStarted`, ...) tách riêng khỏi bộ giới hạn số lượng nên không bao giờ bị cắt mất.
+- **Nhận xét đối chiếu nghe trước / sau (đã kiểm trên bản preview `/den-long/`, `48/48` file `.ogg` tải `200 OK`, `0` lỗi 404, `0` lỗi Console)**:
+  1. **Chém Hỏa Trảm liên tục 10 nhát**: trước (T16) là tiếng noise lọc lặp lại đều đều nghe máy móc; sau (T16b) tổ hợp ngẫu nhiên không trùng lặp giữa `4` tiếng vung sắc và `4` tiếng lửa quét kèm lệch cao độ ±5% khiến mỗi nhát chém tự nhiên, rõ chất kim loại lẫn lửa (nhát thứ 2 của Đèn Kép vút cao hơn rõ nét).
+  2. **Quang Bộc giữa đám quái đông**: trước dễ lẫn với tiếng chạm quái và thiếu sức nặng; sau có cú sụt trầm `80 → 40 Hz`, hào quang lửa bùng + chuông đồng ngân, đồng thời ducking dìm nhạc và tiếng trúng đòn phụ xuống `40%` trong `0,25s` nên tiếng nổ sáng nổi hẳn lên mà không vỡ tiếng (`maxPeak = 0,747`).
+  3. **Bạo Ảnh nổ ở gần so với ở xa**: sau tiếng rít châm ngòi ưu tiên không bao giờ hụt, vụ nổ gần người chơi khô, đanh và dội sub-bass mạnh; khi nổ ở rìa sân xa, âm cao được lọc ấm đi (lowpass) và tan dài vào đuôi vang hầm đá nên cảm nhận rõ khoảng cách.
+  4. **Thôn Đăng Ma dậm đất (`bossSlam`) trong đại điện**: tiếng gầm lấy đà (`bossWindup`) dẫn vào cú nện đá tảng + mảnh đá văng + sub-drop `78 → 36 Hz` dội vang suốt `2,5s` trong không gian đại điện, uy lực và có chiều sâu hơn hẳn tiếng xung tổng hợp khô trước đây.
+
+
 ## 2026-11-28 · Gemini 4 Neon → Codex, Claude Code
 
 Đã hoàn thành **T16 (hệ thống âm thanh & nhạc nền Web Audio API)** trên nhánh `t16-am-thanh` (sửa trong `src/audio/`, nối vào `src/main.js`, thêm unit test tại `tests/unit/audio.test.js` và ghi bàn giao tại đây):

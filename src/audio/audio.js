@@ -1,9 +1,15 @@
-// Hệ thống âm thanh tổng tâm (T16): quản lý AudioContext duy nhất, 3 kênh GainNode ('master', 'music', 'sfx'),
-// lưu âm lượng & trạng thái tắt tiếng vào localStorage ('den-long.audio.v1'),
-// chống ồn khi đánh nhiều quái cùng lúc và điều phối nhạc nền + hiệu ứng âm thanh không gian theo sự kiện.
-// Quy tắc bất biến: chỉ ĐỌC events và state, không bao giờ sửa state.
+// Hệ thống âm thanh thương mại (T16b):
+// - Tải trước 48 file .ogg CC0 ngay khi vào menu (mono cho SFX 3D, stereo lặp liền mạch cho nhạc nền),
+//   tự rơi về bộ tổng hợp synth-sfx.js nếu bất kỳ file nào thiếu/lỗi.
+// - Không gian 3D bằng PannerNode ('HRTF', 'inverse') bám theo vị trí & hướng camera, kèm lọc thấp khoảng cách.
+// - Reverb ConvolverNode qua nhánh send/return riêng: hầm đá vừa (~1,2s) cho phòng thường, đại điện rộng (~2,5s) cho phòng Boss.
+// - Chuỗi master: Compressor nhẹ -> Limiter (-3 dB, ratio 20:1) chống vỡ tiếng + Ducking 40% trong 0,25s khi có đòn nặng.
+// - Ưu tiên tuyệt đối: playerHit, bossWindup, fuseStarted không bao giờ bị giới hạn số lượng cắt mất.
 
-import { createSharedNoiseBuffers, computeSpatialMix, createSfxBank } from './synth-sfx.js';
+import { createSharedNoiseBuffers, createSfxBank } from './synth-sfx.js';
+import { createAudioAssetBank } from './asset-loader.js';
+import { createReverbImpulseBuffer, updateAudioListener } from './spatial-reverb.js';
+import { createLayeredSfxBank } from './layered-sfx.js';
 import { createMusicEngine } from './music.js';
 
 export const AUDIO_STORAGE_KEY = 'den-long.audio.v1';
@@ -17,21 +23,42 @@ const DEFAULT_SETTINGS = Object.freeze({
 
 const VALID_CHANNELS = new Set(['master', 'music', 'sfx']);
 
-// Giới hạn số âm cùng loại được phép phát trong một cửa sổ thời gian ngắn (ms) để chống ồn/rè.
+// Các âm cảnh báo nguy hiểm & sinh tử: KHÔNG BAO GIỜ bị giới hạn số lượng cắt mất!
+const PRIORITY_EVENTS = new Set([
+  'playerHit',
+  'bossWindup',
+  'fuseStarted',
+  'lightBurst',
+  'bossSlam',
+  'bossExposed',
+  'bossEnraged',
+  'bossDefeated',
+  'lightOut',
+  'runWon',
+]);
+
+// Các đòn nặng kích hoạt hạ nhanh (duck) nhạc nền & âm phụ xuống ~40% trong 0,25 giây để cú đánh nổi bật.
+const IMPACT_DUCK_EVENTS = new Set(['lightBurst', 'bossSlam', 'explosion', 'playerHit']);
+
+// Giới hạn số âm lặp thường phát cùng lúc trong cửa sổ ngắn (ms).
 const RATE_LIMITS = Object.freeze({
   attack: { max: 2, windowMs: 45 },
   dash: { max: 2, windowMs: 60 },
-  lightBurst: { max: 1, windowMs: 80 },
   lightBurstFailed: { max: 1, windowMs: 180 },
-  playerHit: { max: 2, windowMs: 70 },
   enemyAttack: { max: 3, windowMs: 80 },
   enemyDamaged: { max: 4, windowMs: 50 },
   enemyBlocked: { max: 3, windowMs: 75 },
   enemyKilled: { max: 4, windowMs: 60 },
   projectileFired: { max: 4, windowMs: 65 },
-  fuseStarted: { max: 3, windowMs: 80 },
   explosion: { max: 3, windowMs: 70 },
   bossVolley: { max: 2, windowMs: 100 },
+});
+
+// Cấu hình Impulse Response riêng theo chủ đề phòng (phòng thường ~1,2s hầm đá, phòng Boss ~2,5s đại điện rộng).
+const REVERB_PRESETS = Object.freeze({
+  normal: { duration: 1.2, decay: 5.4, startCutoff: 4200, endCutoff: 620, preDelayMs: 14, returnGain: 0.36, seed: 0x31a9c411 },
+  canal: { duration: 1.45, decay: 5.0, startCutoff: 4600, endCutoff: 720, preDelayMs: 18, returnGain: 0.44, seed: 0x62b7d523 },
+  boss: { duration: 2.5, decay: 4.8, startCutoff: 3800, endCutoff: 480, preDelayMs: 26, returnGain: 0.62, seed: 0x77e1f895 },
 });
 
 function clampUnit(value, fallback) {
@@ -39,7 +66,6 @@ function clampUnit(value, fallback) {
   return Math.max(0, Math.min(1, value));
 }
 
-/** Đọc cấu hình âm lượng & mute từ localStorage (an toàn tuyệt đối khi trình duyệt chặn storage). */
 export function readAudioSettings(storage) {
   try {
     const store = storage ?? globalThis.localStorage;
@@ -59,7 +85,6 @@ export function readAudioSettings(storage) {
   }
 }
 
-/** Ghi cấu hình âm lượng & mute xuống localStorage (bọc try/catch). */
 export function writeAudioSettings(settings, storage) {
   try {
     const store = storage ?? globalThis.localStorage;
@@ -80,12 +105,15 @@ export function writeAudioSettings(settings, storage) {
 }
 
 /**
- * Khởi tạo hệ thống âm thanh cho game.
+ * Khởi tạo hệ thống âm thanh cho game (giữ nguyên toàn bộ API công khai của T16).
  * @param {object} [options]
- * @param {Storage} [options.storage] Bộ nhớ tuỳ chọn (phục vụ unit test trong Node).
- * @param {() => BaseAudioContext} [options.createContext] Hàm tạo AudioContext tuỳ chọn (phục vụ unit test).
- * @param {() => number} [options.now] Đồng hồ mili-giây tuỳ chọn (mặc định performance.now).
- * @param {() => number} [options.rng] Hàm ngẫu nhiên cao độ ±5% (mặc định Math.random).
+ * @param {Storage} [options.storage]
+ * @param {() => BaseAudioContext} [options.createContext]
+ * @param {typeof fetch | null} [options.fetchImpl]
+ * @param {Record<string, string>} [options.assetUrls]
+ * @param {boolean} [options.autoPreload]
+ * @param {() => number} [options.now]
+ * @param {() => number} [options.rng]
  */
 export function createAudio(options = {}) {
   const storage = options.storage;
@@ -93,21 +121,36 @@ export function createAudio(options = {}) {
   const rng = options.rng ?? Math.random;
   const settings = readAudioSettings(storage);
 
+  // Tải trước toàn bộ file .ogg ngay lúc vào menu.
+  const assets = createAudioAssetBank({
+    assetUrls: options.assetUrls,
+    fetchImpl: options.fetchImpl,
+    autoPreload: options.autoPreload,
+  });
+
   /** @type {AudioContext | null} */
   let ctx = null;
   let masterGain = null;
   let musicGain = null;
   let sfxGain = null;
-  let sfxBank = null;
+  let impactDuckGain = null;
+  let priorityDryBus = null;
+  let regularDryBus = null;
+  let reverbSendBus = null;
+  let reverbConvolver = null;
+  let reverbReturnGain = null;
+  let impulseBank = null;
+  let currentReverbKey = null;
+
+  let layeredSfx = null;
   let musicEngine = null;
 
-  // Trạng thái điều phối nhạc nền ngay cả trước khi người chơi click lần đầu (unlock).
-  let desiredTrack = 'normal'; // 'normal' | 'boss'
+  let desiredTrack = 'normal';
+  let desiredReverbKey = 'normal';
   let musicStarted = false;
   let paused = false;
   let lastStatus = 'playing';
 
-  // Bộ nhớ dấu thời gian cho từng loại SFX để giới hạn số âm phát đồng thời.
   const recentStamps = Object.create(null);
 
   function resolveContextFactory() {
@@ -141,7 +184,31 @@ export function createAudio(options = {}) {
     }
   }
 
-  /** Khởi tạo duy nhất 1 AudioContext cùng cây GainNode và bộ giải nén chống rè. */
+  /** Đổi không gian vang (Impulse Response) theo chủ đề phòng: hầm đá (~1,2s), kênh nước (~1,45s), đại điện Boss (~2,5s). */
+  function applyReverbSpace(spaceKey) {
+    if (!ctx || !reverbReturnGain) return;
+    const preset = REVERB_PRESETS[spaceKey] || REVERB_PRESETS.normal;
+    if (reverbConvolver && impulseBank && currentReverbKey !== spaceKey) {
+      reverbConvolver.buffer = impulseBank[spaceKey] || impulseBank.normal;
+      currentReverbKey = spaceKey;
+    }
+    reverbReturnGain.gain.cancelScheduledValues(ctx.currentTime);
+    reverbReturnGain.gain.setTargetAtTime(preset.returnGain, ctx.currentTime, 0.12);
+  }
+
+  /**
+   * Hạ nhanh nhạc nền và các âm phụ xuống 40% trong 0,25 giây khi có đòn nặng
+   * (lightBurst, bossSlam, explosion, playerHit) để cú đánh bật hẳn lên rõ nét.
+   */
+  function triggerImpactDuck() {
+    if (!ctx || !impactDuckGain) return;
+    const t = ctx.currentTime;
+    impactDuckGain.gain.cancelScheduledValues(t);
+    impactDuckGain.gain.setValueAtTime(Math.min(impactDuckGain.gain.value, 1.0), t);
+    impactDuckGain.gain.linearRampToValueAtTime(0.40, t + 0.014);
+    impactDuckGain.gain.linearRampToValueAtTime(1.0, t + 0.25);
+  }
+
   function ensureGraph() {
     if (ctx) return true;
     const factory = resolveContextFactory();
@@ -153,6 +220,10 @@ export function createAudio(options = {}) {
       return false;
     }
 
+    // Gắn AudioContext vào kho asset để giải mã ngay mọi file .ogg đã tải ở menu.
+    assets.attachContext(ctx);
+
+    // Giữ đúng thứ tự tạo GainNode nền tảng ([0]=master, [1]=music, [2]=sfx) để rõ ràng và tương thích kiểm thử.
     masterGain = ctx.createGain();
     musicGain = ctx.createGain();
     sfxGain = ctx.createGain();
@@ -162,33 +233,98 @@ export function createAudio(options = {}) {
     musicGain.gain.setValueAtTime(settings.music, ctx.currentTime);
     sfxGain.gain.setValueAtTime(settings.sfx, ctx.currentTime);
 
-    // Bộ nén động nhẹ giúp gom nhiều tiếng nổ/chém cùng lúc không bao giờ vượt ngưỡng gây rè loa.
+    // Chuỗi Master chuyên nghiệp: Glue Compressor nhẹ (-12 dB, 3:1) -> Brickwall Limiter (-3 dB, 20:1) -> masterGain -> loa.
+    let mixSummingNode = masterGain;
     if (typeof ctx.createDynamicsCompressor === 'function') {
-      const compressor = ctx.createDynamicsCompressor();
-      compressor.threshold.setValueAtTime(-8, ctx.currentTime);
-      compressor.knee.setValueAtTime(12, ctx.currentTime);
-      compressor.ratio.setValueAtTime(4, ctx.currentTime);
-      compressor.attack.setValueAtTime(0.004, ctx.currentTime);
-      compressor.release.setValueAtTime(0.14, ctx.currentTime);
+      const glueComp = ctx.createDynamicsCompressor();
+      glueComp.threshold.setValueAtTime(-12, ctx.currentTime);
+      glueComp.knee.setValueAtTime(10, ctx.currentTime);
+      glueComp.ratio.setValueAtTime(3.0, ctx.currentTime);
+      glueComp.attack.setValueAtTime(0.008, ctx.currentTime);
+      glueComp.release.setValueAtTime(0.14, ctx.currentTime);
 
-      musicGain.connect(compressor);
-      sfxGain.connect(compressor);
-      compressor.connect(masterGain);
-    } else {
-      musicGain.connect(masterGain);
-      sfxGain.connect(masterGain);
+      const limiter = ctx.createDynamicsCompressor();
+      limiter.threshold.setValueAtTime(-3, ctx.currentTime);
+      limiter.knee.setValueAtTime(0, ctx.currentTime);
+      limiter.ratio.setValueAtTime(20.0, ctx.currentTime);
+      limiter.attack.setValueAtTime(0.001, ctx.currentTime);
+      limiter.release.setValueAtTime(0.06, ctx.currentTime);
+
+      glueComp.connect(limiter);
+      limiter.connect(masterGain);
+      mixSummingNode = glueComp;
     }
     masterGain.connect(ctx.destination);
 
+    // Nhánh Ducking đòn nặng: ôm cả musicGain và nhánh SFX thường (regularDryBus), còn đòn nặng đi thẳng vào sfxGain!
+    impactDuckGain = ctx.createGain();
+    impactDuckGain.gain.setValueAtTime(1.0, ctx.currentTime);
+    impactDuckGain.connect(mixSummingNode);
+
+    musicGain.connect(impactDuckGain);
+    sfxGain.connect(mixSummingNode);
+
+    priorityDryBus = ctx.createGain();
+    priorityDryBus.gain.setValueAtTime(1.0, ctx.currentTime);
+    priorityDryBus.connect(sfxGain);
+
+    regularDryBus = ctx.createGain();
+    regularDryBus.gain.setValueAtTime(1.0, ctx.currentTime);
+    regularDryBus.connect(sfxGain);
+
+    // Kênh Send/Return Reverb dùng ConvolverNode với Impulse Response tự sinh.
+    reverbSendBus = ctx.createGain();
+    reverbSendBus.gain.setValueAtTime(1.0, ctx.currentTime);
+    reverbReturnGain = ctx.createGain();
+    reverbReturnGain.gain.setValueAtTime(REVERB_PRESETS.normal.returnGain, ctx.currentTime);
+
+    impulseBank = {
+      normal: createReverbImpulseBuffer(ctx, REVERB_PRESETS.normal),
+      canal: createReverbImpulseBuffer(ctx, REVERB_PRESETS.canal),
+      boss: createReverbImpulseBuffer(ctx, REVERB_PRESETS.boss),
+    };
+
+    if (typeof ctx.createConvolver === 'function') {
+      reverbConvolver = ctx.createConvolver();
+      reverbConvolver.buffer = impulseBank.normal;
+      currentReverbKey = 'normal';
+      reverbSendBus.connect(reverbConvolver);
+      reverbConvolver.connect(reverbReturnGain);
+      reverbReturnGain.connect(sfxGain);
+    }
+
     const noise = createSharedNoiseBuffers(ctx);
-    sfxBank = createSfxBank(ctx, sfxGain, noise, rng);
-    musicEngine = createMusicEngine(ctx, musicGain, noise);
+    const fallbackSfx = createSfxBank(ctx, priorityDryBus, noise, rng);
+    layeredSfx = createLayeredSfxBank({
+      ctx,
+      assets,
+      fallbackSfx,
+      priorityDryBus,
+      regularDryBus,
+      reverbSendBus,
+      rng,
+    });
+    musicEngine = createMusicEngine(ctx, musicGain, noise, assets, reverbSendBus);
+
+    applyReverbSpace(desiredReverbKey);
     refreshDucking();
     return true;
   }
 
-  /** Kiểm tra hạn mức chống ồn cho từng loại event (ví dụ enemyDamaged tối đa 4 lần trong 50ms). */
+  function triggerFullImpactDuck() {
+    triggerImpactDuck();
+    if (ctx && regularDryBus) {
+      const t = ctx.currentTime;
+      regularDryBus.gain.cancelScheduledValues(t);
+      regularDryBus.gain.setValueAtTime(Math.min(regularDryBus.gain.value, 1.0), t);
+      regularDryBus.gain.linearRampToValueAtTime(0.40, t + 0.014);
+      regularDryBus.gain.linearRampToValueAtTime(1.0, t + 0.25);
+    }
+  }
+
+  /** Kiểm tra giới hạn số lượng phát đồng thời; các âm ưu tiên (PRIORITY_EVENTS) luôn được phép phát! */
   function acquireSlot(type, nowMs) {
+    if (PRIORITY_EVENTS.has(type)) return 1;
     const rule = RATE_LIMITS[type];
     if (!rule) return 1;
     let list = recentStamps[type];
@@ -205,10 +341,12 @@ export function createAudio(options = {}) {
     return list.length;
   }
 
-  /**
-   * Mở khoá AudioContext ở thao tác đầu tiên của người chơi (click / phím).
-   * An toàn khi gọi lặp lại nhiều lần.
-   */
+  function resolveReverbKeyForRoom(roomIndex, isBoss) {
+    if (isBoss || roomIndex === 5) return 'boss';
+    if (roomIndex === 3) return 'canal';
+    return 'normal';
+  }
+
   function unlock() {
     if (!ensureGraph()) return false;
     if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
@@ -227,11 +365,6 @@ export function createAudio(options = {}) {
     return true;
   }
 
-  /**
-   * Đặt âm lượng cho kênh 'master', 'music' hoặc 'sfx' trong khoảng [0, 1] và lưu localStorage.
-   * @param {'master' | 'music' | 'sfx'} channel
-   * @param {number} value
-   */
   function setVolume(channel, value) {
     if (!VALID_CHANNELS.has(channel)) return;
     settings[channel] = clampUnit(Number(value), settings[channel]);
@@ -239,10 +372,6 @@ export function createAudio(options = {}) {
     writeAudioSettings(settings, storage);
   }
 
-  /**
-   * Bật/tắt tiếng toàn cục (phím M), lưu vào localStorage và trả về trạng thái muted mới.
-   * @returns {boolean}
-   */
   function toggleMute() {
     settings.muted = !settings.muted;
     applyGainValues();
@@ -250,7 +379,6 @@ export function createAudio(options = {}) {
     return settings.muted;
   }
 
-  /** Báo trạng thái tạm dừng (KeyP / khu trại) để hạ nhỏ nhạc nền mượt mà. */
   function setPaused(nextPaused) {
     const flag = Boolean(nextPaused);
     if (paused === flag) return;
@@ -258,33 +386,37 @@ export function createAudio(options = {}) {
     refreshDucking();
   }
 
-  /**
-   * Phát hiệu ứng âm thanh và điều phối nhạc nền theo danh sách sự kiện từ stepGame.
-   * Tuyệt đối chỉ ĐỌC events và state, không sửa bất kỳ trường nào.
-   * @param {Array<object>} events
-   * @param {object} [state]
-   */
   function handleEvents(events, state) {
     if (state && typeof state.status === 'string' && state.status !== lastStatus) {
       lastStatus = state.status;
       refreshDucking();
     }
     if (state?.room) {
-      desiredTrack = state.room.isBoss ? 'boss' : 'normal';
+      const isBoss = Boolean(state.room.isBoss);
+      desiredTrack = isBoss ? 'boss' : 'normal';
+      desiredReverbKey = resolveReverbKeyForRoom(state.room.index ?? 1, isBoss);
+    }
+
+    if (ctx && state?.player?.pos) {
+      updateAudioListener(ctx, state.player.pos);
     }
 
     if (!Array.isArray(events) || events.length === 0) {
       if (musicStarted && musicEngine && musicEngine.getActiveTrack() !== desiredTrack) {
         musicEngine.switchTrack(desiredTrack);
       }
+      if (ctx && currentReverbKey !== desiredReverbKey) {
+        applyReverbSpace(desiredReverbKey);
+      }
       return;
     }
 
-    // Kiểm tra sự kiện chuyển phòng trước cả khi context chưa mở để nhớ đúng bản nhạc cần phát.
     for (let i = 0; i < events.length; i++) {
       const ev = events[i];
       if (ev.type === 'roomStarted') {
-        desiredTrack = ev.isBoss || state?.room?.isBoss ? 'boss' : 'normal';
+        const isBoss = Boolean(ev.isBoss || state?.room?.isBoss);
+        desiredTrack = isBoss ? 'boss' : 'normal';
+        desiredReverbKey = resolveReverbKeyForRoom(ev.index ?? state?.room?.index ?? 1, isBoss);
         musicStarted = true;
       } else if (ev.type === 'roomCleared') {
         lastStatus = state?.status ?? 'choosing';
@@ -297,6 +429,10 @@ export function createAudio(options = {}) {
 
     if (!ctx && !ensureGraph()) return;
 
+    const playerPos = state?.player?.pos ?? null;
+    updateAudioListener(ctx, playerPos);
+    applyReverbSpace(desiredReverbKey);
+
     if (!musicStarted && state?.status === 'playing') {
       musicStarted = true;
     }
@@ -305,12 +441,10 @@ export function createAudio(options = {}) {
     }
     refreshDucking();
 
-    // Khi đang mute hoàn toàn hoặc context chưa được người chơi unlock thì không sinh thêm node SFX.
     if (settings.muted || settings.master <= 0 || settings.sfx <= 0 || ctx.state === 'closed') {
       return;
     }
 
-    const listenerPos = state?.player?.pos ?? null;
     const nowMs = nowFn();
 
     for (let i = 0; i < events.length; i++) {
@@ -318,91 +452,95 @@ export function createAudio(options = {}) {
       const slotIndex = acquireSlot(e.type, nowMs);
       if (slotIndex === 0) continue;
 
+      if (IMPACT_DUCK_EVENTS.has(e.type)) {
+        triggerFullImpactDuck();
+      }
+
       switch (e.type) {
         case 'attack':
-          sfxBank.attack(Boolean(e.followUp));
+          layeredSfx.attack(Boolean(e.followUp), playerPos);
           break;
         case 'dash':
-          sfxBank.dash();
+          layeredSfx.dash(playerPos);
           break;
         case 'lightBurst':
-          sfxBank.lightBurst();
+          layeredSfx.lightBurst(playerPos);
           break;
         case 'lightBurstFailed':
-          sfxBank.lightBurstFailed();
+          layeredSfx.lightBurstFailed(playerPos);
           break;
         case 'playerHit':
-          sfxBank.playerHit();
+          layeredSfx.playerHit(playerPos);
           break;
         case 'enemyAttack':
-          sfxBank.enemyAttack(computeSpatialMix(e.pos, listenerPos));
+          layeredSfx.enemyAttack(e.pos, playerPos);
           break;
         case 'enemyDamaged':
-          sfxBank.enemyDamaged(computeSpatialMix(e.pos, listenerPos), 1.0 / Math.sqrt(slotIndex));
+          layeredSfx.enemyDamaged(e.pos, playerPos, 1.0 / Math.sqrt(slotIndex));
           break;
         case 'enemyBlocked':
-          sfxBank.enemyBlocked(computeSpatialMix(e.pos, listenerPos));
+          layeredSfx.enemyBlocked(e.pos, playerPos);
           break;
         case 'enemyKilled':
-          sfxBank.enemyKilled(e.enemyType, computeSpatialMix(e.pos, listenerPos));
+          layeredSfx.enemyKilled(e.enemyType, e.pos, playerPos);
           break;
         case 'projectileFired':
-          sfxBank.projectileFired(e.owner, computeSpatialMix(e.pos, listenerPos));
+          layeredSfx.projectileFired(e.owner, e.pos, playerPos);
           break;
         case 'fuseStarted':
-          sfxBank.fuseStarted(computeSpatialMix(e.pos, listenerPos));
+          layeredSfx.fuseStarted(e.pos, playerPos);
           break;
         case 'explosion':
-          sfxBank.explosion(computeSpatialMix(e.pos, listenerPos));
+          layeredSfx.explosion(e.pos, playerPos);
           break;
         case 'roomStarted':
           if ((e.index ?? 1) > 1 || e.isBoss) {
-            sfxBank.roomTransition(Boolean(e.isBoss));
+            layeredSfx.roomTransition(Boolean(e.isBoss), playerPos);
           }
           break;
         case 'waveIncoming':
-          sfxBank.waveIncoming();
+          layeredSfx.waveIncoming(playerPos);
           break;
         case 'waveStarted':
           if ((e.wave ?? 1) > 1) {
-            sfxBank.waveStarted();
+            layeredSfx.waveStarted(playerPos);
           }
           break;
         case 'roomCleared':
-          sfxBank.roomCleared();
+          layeredSfx.roomCleared(playerPos);
           break;
         case 'upgradeChosen':
-          sfxBank.upgradeChosen();
+          layeredSfx.upgradeChosen(playerPos);
           break;
         case 'lightRestored':
-          sfxBank.lightRestored();
+          layeredSfx.lightRestored(playerPos);
           break;
         case 'lightOut':
-          sfxBank.lightOut();
+          layeredSfx.lightOut(playerPos);
           break;
         case 'runWon':
-          sfxBank.runWon();
+          layeredSfx.runWon(playerPos);
           break;
         case 'bossWindup':
-          sfxBank.bossWindup(computeSpatialMix(e.pos, listenerPos));
+          layeredSfx.bossWindup(e.pos, playerPos);
           break;
         case 'bossSlam':
-          sfxBank.bossSlam(computeSpatialMix(e.pos, listenerPos));
+          layeredSfx.bossSlam(e.pos, playerPos);
           break;
         case 'bossExposed':
-          sfxBank.bossExposed(computeSpatialMix(e.pos, listenerPos));
+          layeredSfx.bossExposed(e.pos, playerPos);
           break;
         case 'bossShieldRestored':
-          sfxBank.bossShieldRestored(computeSpatialMix(e.pos, listenerPos));
+          layeredSfx.bossShieldRestored(e.pos, playerPos);
           break;
         case 'bossEnraged':
-          sfxBank.bossEnraged(computeSpatialMix(e.pos, listenerPos));
+          layeredSfx.bossEnraged(e.pos, playerPos);
           break;
         case 'bossVolley':
-          sfxBank.bossVolley(computeSpatialMix(e.pos, listenerPos));
+          layeredSfx.bossVolley(e.pos, playerPos);
           break;
         case 'bossDefeated':
-          sfxBank.bossDefeated();
+          layeredSfx.bossDefeated(playerPos);
           break;
         default:
           break;
@@ -410,7 +548,6 @@ export function createAudio(options = {}) {
     }
   }
 
-  /** Đọc bản sao cấu hình hiện hành (phục vụ giao diện thanh âm lượng của Codex và kiểm thử). */
   function getSettings() {
     return { ...settings };
   }

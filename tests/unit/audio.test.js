@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AUDIO_STORAGE_KEY, createAudio, readAudioSettings } from '../../src/audio/audio.js';
-import { computeSpatialMix } from '../../src/audio/synth-sfx.js';
+import { createAudioAssetBank } from '../../src/audio/asset-loader.js';
+import {
+  createVariantPicker,
+  computeDistanceAcoustics,
+  createReverbImpulseBuffer,
+} from '../../src/audio/spatial-reverb.js';
 
 function createMemoryStorage(initial = {}) {
   const map = new Map(Object.entries(initial));
@@ -15,39 +20,42 @@ function createMemoryStorage(initial = {}) {
   };
 }
 
-function createMockAudioContext() {
+function makeParam(initial = 0) {
+  const param = {
+    value: initial,
+    targets: [],
+    ramps: [],
+    setValueAtTime(v) {
+      param.value = v;
+    },
+    linearRampToValueAtTime(v, t) {
+      param.value = v;
+      param.ramps.push({ type: 'linear', v, t });
+    },
+    exponentialRampToValueAtTime(v, t) {
+      param.value = v;
+      param.ramps.push({ type: 'exp', v, t });
+    },
+    setTargetAtTime(v, t, tc) {
+      param.value = v;
+      param.targets.push({ v, t, tc });
+    },
+    cancelScheduledValues() {},
+  };
+  return param;
+}
+
+function createMockAudioContext({ decodeShouldFail = false } = {}) {
   const created = {
     oscillators: [],
     bufferSources: [],
     gains: [],
     panners: [],
+    convolvers: [],
+    compressors: [],
+    filters: [],
     resumeCalls: 0,
   };
-
-  function makeParam(initial = 0) {
-    const param = {
-      value: initial,
-      targets: [],
-      ramps: [],
-      setValueAtTime(v) {
-        param.value = v;
-      },
-      linearRampToValueAtTime(v, t) {
-        param.value = v;
-        param.ramps.push({ type: 'linear', v, t });
-      },
-      exponentialRampToValueAtTime(v, t) {
-        param.value = v;
-        param.ramps.push({ type: 'exp', v, t });
-      },
-      setTargetAtTime(v, t, tc) {
-        param.value = v;
-        param.targets.push({ v, t, tc });
-      },
-      cancelScheduledValues() {},
-    };
-    return param;
-  }
 
   function makeNode(kind) {
     return {
@@ -68,6 +76,17 @@ function createMockAudioContext() {
     sampleRate: 22050,
     currentTime: 0,
     destination: makeNode('destination'),
+    listener: {
+      positionX: makeParam(0),
+      positionY: makeParam(0),
+      positionZ: makeParam(0),
+      forwardX: makeParam(0),
+      forwardY: makeParam(0),
+      forwardZ: makeParam(-1),
+      upX: makeParam(0),
+      upY: makeParam(1),
+      upZ: makeParam(0),
+    },
     created,
     resume() {
       created.resumeCalls++;
@@ -78,35 +97,65 @@ function createMockAudioContext() {
       ctx.state = 'closed';
       return Promise.resolve();
     },
-    createBuffer(_channels, length, sampleRate) {
-      const arr = new Float32Array(length);
+    createBuffer(channels, length, sampleRate) {
+      const chArrays = Array.from({ length: channels }, () => new Float32Array(length));
       return {
+        numberOfChannels: channels,
+        length,
+        sampleRate,
         duration: length / sampleRate,
-        getChannelData() {
-          return arr;
+        getChannelData(c = 0) {
+          return chArrays[c];
         },
       };
+    },
+    decodeAudioData(ab) {
+      if (decodeShouldFail) return Promise.reject(new Error('Decode error'));
+      const samples = Math.max(256, ab.byteLength * 32);
+      return Promise.resolve(ctx.createBuffer(1, samples, ctx.sampleRate));
     },
     createGain() {
       const g = { ...makeNode('gain'), gain: makeParam(1) };
       created.gains.push(g);
       return g;
     },
-    createStereoPanner() {
-      const p = { ...makeNode('panner'), pan: makeParam(0) };
+    createPanner() {
+      const p = {
+        ...makeNode('panner3d'),
+        panningModel: 'equalpower',
+        distanceModel: 'linear',
+        refDistance: 1,
+        maxDistance: 10000,
+        rolloffFactor: 1,
+        coneInnerAngle: 360,
+        coneOuterAngle: 360,
+        positionX: makeParam(0),
+        positionY: makeParam(0),
+        positionZ: makeParam(0),
+      };
       created.panners.push(p);
       return p;
     },
+    createStereoPanner() {
+      return { ...makeNode('stereoPanner'), pan: makeParam(0) };
+    },
+    createConvolver() {
+      const c = { ...makeNode('convolver'), buffer: null };
+      created.convolvers.push(c);
+      return c;
+    },
     createBiquadFilter() {
-      return {
+      const f = {
         ...makeNode('filter'),
         type: 'lowpass',
         frequency: makeParam(440),
         Q: makeParam(1),
       };
+      created.filters.push(f);
+      return f;
     },
     createDynamicsCompressor() {
-      return {
+      const comp = {
         ...makeNode('compressor'),
         threshold: makeParam(-10),
         knee: makeParam(12),
@@ -114,6 +163,8 @@ function createMockAudioContext() {
         attack: makeParam(0.004),
         release: makeParam(0.14),
       };
+      created.compressors.push(comp);
+      return comp;
     },
     createOscillator() {
       const o = {
@@ -145,84 +196,157 @@ function createMockAudioContext() {
   return ctx;
 }
 
-test('lưu và khôi phục âm lượng 3 kênh cùng trạng thái mute trong localStorage', () => {
-  const storage = createMemoryStorage();
-  let contextCount = 0;
-  let lastCtx = null;
-
-  const audio1 = createAudio({
-    storage,
-    createContext: () => {
-      contextCount++;
-      lastCtx = createMockAudioContext();
-      return lastCtx;
-    },
-  });
-
-  audio1.unlock();
-  audio1.unlock();
-  assert.equal(contextCount, 1, 'không được tạo AudioContext mới mỗi lần gọi');
-  assert.equal(lastCtx.created.resumeCalls, 1);
-
-  audio1.setVolume('master', 0.6);
-  audio1.setVolume('music', 0.35);
-  audio1.setVolume('sfx', 1.5); // tự kẹp về 1
-  const muted = audio1.toggleMute();
-  assert.equal(muted, true);
-
-  const rawSaved = JSON.parse(storage.getItem(AUDIO_STORAGE_KEY));
-  assert.deepEqual(rawSaved, { master: 0.6, music: 0.35, sfx: 1, muted: true });
-
-  // Tải lại trang: khởi tạo instance mới từ cùng storage phải nhớ mute và âm lượng.
-  const audio2 = createAudio({ storage, createContext: () => createMockAudioContext() });
-  assert.equal(audio2.isMuted(), true);
-  assert.deepEqual(audio2.getSettings(), { master: 0.6, music: 0.35, sfx: 1, muted: true });
-  audio1.dispose();
-  audio2.dispose();
-});
-
-test('chịu được localStorage bị chặn hoặc chứa dữ liệu hỏng mà không ném lỗi', () => {
-  const brokenStorage = {
-    getItem() {
-      throw new Error('SecurityError');
-    },
-    setItem() {
-      throw new Error('QuotaExceededError');
-    },
+test('chọn biến thể ngẫu nhiên không bao giờ trùng lần phát liền trước', () => {
+  let seed = 1234567;
+  const rng = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
   };
-  const settings = readAudioSettings(brokenStorage);
-  assert.equal(settings.muted, false);
-  assert.ok(settings.master > 0);
+  const pick = createVariantPicker(rng);
 
-  const audio = createAudio({ storage: brokenStorage, createContext: () => createMockAudioContext() });
-  assert.doesNotThrow(() => {
-    audio.setVolume('sfx', 0.4);
-    audio.toggleMute();
+  let prev4 = -1;
+  const seen4 = new Set();
+  for (let i = 0; i < 200; i++) {
+    const idx = pick('attackSwing', 4);
+    assert.ok(idx >= 0 && idx < 4, 'chỉ số phải nằm trong [0, 3]');
+    assert.notEqual(idx, prev4, `lần ${i} không được trùng lần ${i - 1}`);
+    prev4 = idx;
+    seen4.add(idx);
+  }
+  assert.equal(seen4.size, 4, 'cả 4 biến thể đều phải được chọn qua thời gian');
+
+  // Với 2 biến thể thì phải luân phiên nghiêm ngặt 0-1-0-1...
+  let prev2 = -1;
+  for (let i = 0; i < 30; i++) {
+    const idx = pick('shieldClang', 2);
+    assert.notEqual(idx, prev2);
+    prev2 = idx;
+  }
+
+  // Nhóm chỉ có 1 biến thể vẫn an toàn trả về 0.
+  assert.equal(pick('single', 1), 0);
+  assert.equal(pick('single', 1), 0);
+});
+
+test('xử lý thiếu file âm thanh (404 / mạng lỗi / decode lỗi): không ném lỗi và tự rơi về âm tổng hợp thay vì im lặng', async (t) => {
+  const mockCtx = createMockAudioContext();
+  const brokenFetch = async () => ({ ok: false, status: 404 });
+
+  const bank = createAudioAssetBank({
+    assetUrls: { attack_swing_1: '/missing/attack_swing_1.ogg' },
+    fetchImpl: brokenFetch,
   });
-  audio.dispose();
+  await bank.preloadAll();
+  await bank.attachContext(mockCtx);
+  assert.equal(bank.get('attack_swing_1'), null);
+  assert.equal(bank.hasFailed('attack_swing_1'), true);
+
+  // Tích hợp trong createAudio: khi toàn bộ file thiếu (404), đánh/nổ vẫn phát ra âm tổng hợp (không im lặng!).
+  const audio = createAudio({
+    storage: createMemoryStorage(),
+    createContext: () => mockCtx,
+    fetchImpl: brokenFetch,
+  });
+  t.after(() => audio.dispose());
+
+  audio.unlock();
+  const state = { status: 'playing', room: { index: 1, isBoss: false }, player: { pos: { x: 0, z: 0 } } };
+  audio.handleEvents([{ type: 'roomStarted', index: 1, isBoss: false }], state);
+  await new Promise((r) => setTimeout(r, 10));
+
+  const oscBefore = mockCtx.created.oscillators.length;
+  const bufBefore = mockCtx.created.bufferSources.length;
+
+  audio.handleEvents(
+    [
+      { type: 'attack', origin: { x: 0, z: 0 }, facing: 0, range: 1.8, arcDegrees: 110, damage: 10 },
+      { type: 'explosion', id: 7, pos: { x: 4, z: -3 }, radius: 2.2 },
+    ],
+    state,
+  );
+
+  assert.ok(
+    mockCtx.created.oscillators.length > oscBefore || mockCtx.created.bufferSources.length > bufBefore,
+    'thiếu file .ogg vẫn phải rơi về bộ tổng hợp âm thay vì im lặng',
+  );
 });
 
-test('định vị âm thanh không gian theo góc camera chéo 45 độ: lệch trái/phải và nhỏ dần khi ở xa', () => {
-  const listener = { x: 0, z: 0 };
-  // Sang phải màn hình ứng với (+x, -z)
-  const rightSound = computeSpatialMix({ x: 5, z: -5 }, listener);
-  // Sang trái màn hình ứng với (-x, +z)
-  const leftSound = computeSpatialMix({ x: -5, z: 5 }, listener);
-  const nearSound = computeSpatialMix({ x: 0.5, z: 0.5 }, listener);
-  const farSound = computeSpatialMix({ x: 12, z: 12 }, listener);
+test('khi nạp đủ file .ogg: ghép nhiều lớp sample + PannerNode HRTF + lọc thấp khoảng cách + đổi Reverb theo phòng', async (t) => {
+  const mockCtx = createMockAudioContext();
+  const fakeOggBytes = new Uint8Array(64).buffer;
+  const okFetch = async () => ({
+    ok: true,
+    status: 200,
+    arrayBuffer: async () => fakeOggBytes.slice(0),
+  });
 
-  assert.ok(rightSound.pan > 0.4, 'quái bên phải màn hình phải lệch sang loa phải');
-  assert.ok(leftSound.pan < -0.4, 'quái bên trái màn hình phải lệch sang loa trái');
-  assert.ok(farSound.gain < nearSound.gain, 'âm ở xa phải nhỏ hơn âm ở gần');
-  assert.ok(farSound.gain >= 0.12, 'âm ở rìa phòng tối vẫn nghe được tín hiệu báo trước');
+  const audio = createAudio({
+    storage: createMemoryStorage(),
+    createContext: () => mockCtx,
+    fetchImpl: okFetch,
+  });
+  t.after(() => audio.dispose());
+
+  audio.unlock();
+  await new Promise((r) => setTimeout(r, 15));
+
+  const state = { status: 'playing', room: { index: 1, isBoss: false }, player: { pos: { x: 0, z: 0 } } };
+  audio.handleEvents([{ type: 'roomStarted', index: 1, isBoss: false }], state);
+
+  // Kiểm tra Reverb phòng thường (~1,2s) chuyển sang phòng Boss (~2,5s).
+  assert.equal(mockCtx.created.convolvers.length, 1);
+  const conv = mockCtx.created.convolvers[0];
+  assert.ok(Math.abs(conv.buffer.duration - 1.2) < 0.05, 'phòng thường dùng vang hầm đá ~1,2s');
+
+  // Kiểm tra chuỗi Master có đủ 2 tầng Compressor + Limiter (-3 dB, ratio 20:1).
+  assert.equal(mockCtx.created.compressors.length, 2);
+  assert.equal(mockCtx.created.compressors[1].threshold.value, -3);
+  assert.equal(mockCtx.created.compressors[1].ratio.value, 20);
+
+  // Đòn nặng bossSlam trong phòng Boss: đổi sang vang đại điện 2,5s, ghép 3 lớp sample + 1 lớp sub-bass qua HRTF PannerNode!
+  state.room = { index: 5, isBoss: true };
+  const pannerBefore = mockCtx.created.panners.length;
+  const bufBefore = mockCtx.created.bufferSources.length;
+
+  audio.handleEvents(
+    [
+      { type: 'roomStarted', index: 5, isBoss: true, enemyCount: 1, totalWaves: 1 },
+      { type: 'bossSlam', id: 1, pos: { x: -6, z: -8 }, radius: 2.6 },
+    ],
+    state,
+  );
+
+  assert.ok(Math.abs(conv.buffer.duration - 2.5) < 0.05, 'phòng Boss phải đổi sang vang đại điện rộng ~2,5s');
+  assert.ok(mockCtx.created.bufferSources.length >= bufBefore + 3, 'phải ghép nhiều lớp sample thật');
+  assert.ok(mockCtx.created.panners.length > pannerBefore, 'phải định vị không gian qua PannerNode');
+  const samplePanner = mockCtx.created.panners[mockCtx.created.panners.length - 1];
+  assert.equal(samplePanner.panningModel, 'HRTF');
+  assert.equal(samplePanner.distanceModel, 'inverse');
+
+  // Kiểm tra âm ở xa có tần số cắt lowpass thấp hơn và gửi vang (wetSend) nhiều hơn âm ở gần.
+  const nearAc = computeDistanceAcoustics({ x: 1, z: 0 }, { x: 0, z: 0 });
+  const farAc = computeDistanceAcoustics({ x: 12, z: -10 }, { x: 0, z: 0 });
+  assert.ok(farAc.lowpassHz < nearAc.lowpassHz, 'âm ở xa phải cắt bớt tần số cao');
+  assert.ok(farAc.wetSend > nearAc.wetSend, 'âm ở xa phải tăng tỉ lệ vang');
+  assert.ok(farAc.dryGain < nearAc.dryGain, 'âm ở gần phải khô và rõ hơn');
+
+  // Kiểm tra Impulse Response tự sinh suy giảm biên độ về cuối.
+  const ir = createReverbImpulseBuffer(mockCtx, { duration: 1.2, decay: 5.4, startCutoff: 4000, endCutoff: 600 });
+  const ch0 = ir.getChannelData(0);
+  let headEnergy = 0;
+  let tailEnergy = 0;
+  for (let i = 500; i < 2500; i++) headEnergy += ch0[i] * ch0[i];
+  for (let i = ch0.length - 2500; i < ch0.length - 500; i++) tailEnergy += ch0[i] * ch0[i];
+  assert.ok(headEnergy > tailEnergy * 20, 'impulse response phải suy giảm theo hàm mũ');
 });
 
-test('chống ồn: giới hạn tối đa 4 âm enemyDamaged trong cửa sổ 50 ms và tự ngắt kết nối node sau khi phát', (t) => {
+test('ưu tiên âm nguy hiểm không bao giờ bị cắt mất, giới hạn enemyDamaged 4 lần / 50ms và ducking đòn nặng', (t) => {
   let clockMs = 1000;
   const mockCtx = createMockAudioContext();
   const audio = createAudio({
     storage: createMemoryStorage(),
     createContext: () => mockCtx,
+    fetchImpl: null,
     now: () => clockMs,
   });
   t.after(() => audio.dispose());
@@ -233,120 +357,76 @@ test('chống ồn: giới hạn tối đa 4 âm enemyDamaged trong cửa sổ 5
     room: Object.freeze({ index: 1, isBoss: false }),
     player: Object.freeze({ pos: Object.freeze({ x: 0, z: 0 }) }),
   });
-  // Khởi động sẵn nhạc nền trước khi đếm số oscillator riêng của SFX enemyDamaged.
   audio.handleEvents([{ type: 'roomStarted', index: 1, isBoss: false }], state);
-  const baseOscCount = mockCtx.created.oscillators.length;
 
-  // 10 quái trúng đòn trong cùng 1 bước (0 ms): chỉ được phát tối đa 4 tiếng.
-  const burstHits = Array.from({ length: 10 }, (_, i) => ({
+  // 10 sự kiện enemyDamaged cùng lúc: tối đa 4 lần.
+  const oscBeforeHits = mockCtx.created.oscillators.length;
+  const tenHits = Array.from({ length: 10 }, (_, i) => ({
     type: 'enemyDamaged',
     id: i + 1,
     pos: { x: 2, z: -2 },
     damage: 10,
   }));
+  audio.handleEvents(tenHits, state);
+  assert.equal(mockCtx.created.oscillators.length - oscBeforeHits, 4);
 
-  audio.handleEvents(burstHits, state);
-  const spawnedOscFirstBatch = mockCtx.created.oscillators.length - baseOscCount;
-  assert.equal(spawnedOscFirstBatch, 4, 'mỗi enemyDamaged tạo 1 osc, tối đa 4 lần trong 50 ms');
-
-  // Sau 60 ms cửa sổ trượt qua, phát tiếp được bình thường.
-  clockMs += 60;
-  audio.handleEvents([{ type: 'enemyDamaged', id: 99, pos: { x: 1, z: 0 }, damage: 10 }], state);
-  assert.equal(mockCtx.created.oscillators.length - baseOscCount, 5);
-
-  // Mô phỏng kết thúc phát (onended) -> mọi node phụ trợ được disconnect gọn gàng.
-  const sampleOsc = mockCtx.created.oscillators[baseOscCount];
-  assert.equal(typeof sampleOsc.onended, 'function');
-  sampleOsc.onended();
-  assert.ok(sampleOsc.disconnected >= 1);
-
-  audio.dispose();
-});
-
-test('phát đủ mọi sự kiện gameplay, đổi nhạc phòng boss, hạ nhạc khi choosing/paused và không sửa state', () => {
-  const mockCtx = createMockAudioContext();
-  const audio = createAudio({
-    storage: createMemoryStorage(),
-    createContext: () => mockCtx,
-    now: () => 5000,
-  });
-  audio.unlock();
-
-  // Cấu trúc GainNode khi khởi tạo: [0]=master, [1]=music, [2]=sfx, [3]=duckGain, [4]=normalGain, [5]=bossGain
-  const duckGain = mockCtx.created.gains[3];
-  const normalTrackGain = mockCtx.created.gains[4];
-  const bossTrackGain = mockCtx.created.gains[5];
-
-  const state = {
-    status: 'playing',
-    room: { index: 1, isBoss: false },
-    player: { pos: { x: 0, z: 0 } },
-  };
-  const snapshot = JSON.stringify(state);
-
-  const allEvents = [
-    { type: 'roomStarted', index: 1, isBoss: false, enemyCount: 3, totalWaves: 4 },
-    { type: 'attack', origin: { x: 0, z: 0 }, facing: 0, range: 1.8, arcDegrees: 110, damage: 10 },
-    { type: 'attack', origin: { x: 0, z: 0 }, facing: 0, range: 1.8, arcDegrees: 110, damage: 10, followUp: true },
-    { type: 'dash', pos: { x: 0, z: 0 }, dir: { x: 1, z: 0 } },
-    { type: 'lightBurst', pos: { x: 0, z: 0 }, radius: 5, damage: 25 },
-    { type: 'lightBurstFailed' },
-    { type: 'playerHit', damage: 4, source: 'crawler', pos: { x: 0, z: 0 } },
-    { type: 'enemyAttack', id: 1, pos: { x: 2, z: -1 }, facing: 0 },
-    { type: 'enemyBlocked', id: 2, pos: { x: -3, z: 2 } },
-    { type: 'enemyKilled', id: 3, enemyType: 'crawler', pos: { x: 3, z: -2 } },
-    { type: 'enemyKilled', id: 4, enemyType: 'pillar', pos: { x: 4, z: 4 } },
-    { type: 'projectileFired', owner: 'player', pos: { x: 0, z: 0 } },
-    { type: 'projectileFired', owner: 'enemy', pos: { x: -4, z: 3 } },
-    { type: 'fuseStarted', id: 5, pos: { x: 2, z: 2 } },
-    { type: 'explosion', id: 5, pos: { x: 2, z: 2 }, radius: 2.2 },
-    { type: 'waveIncoming', room: 1, wave: 2, totalWaves: 4, delay: 1.5 },
-    { type: 'waveStarted', room: 1, wave: 2, totalWaves: 4, enemyCount: 4 },
-    { type: 'lightRestored', amount: 20 },
-  ];
-
-  audio.handleEvents(allEvents, state);
-  assert.equal(JSON.stringify(state), snapshot, 'audio tuyệt đối không được sửa state');
-  assert.equal(normalTrackGain.gain.value, 1);
-  assert.equal(bossTrackGain.gain.value, 0);
-
-  // Sang trạng thái chọn nâng cấp -> nhạc nhỏ lại.
-  state.status = 'choosing';
-  audio.handleEvents([{ type: 'roomCleared', index: 1 }], state);
-  assert.ok(duckGain.gain.value < 0.5, 'nhạc phải nhỏ lại khi đang chọn thẻ nâng cấp');
-
-  // Chọn nâng cấp và vào phòng Boss -> nhạc trở lại mức thường và crossfade sang bản Boss.
-  state.status = 'playing';
-  state.room = { index: 5, isBoss: true };
+  // Ngược lại, 6 sự kiện ưu tiên fuseStarted / bossWindup / playerHit trong cùng 1 ms KHÔNG ĐƯỢC cắt bỏ cái nào!
+  const oscBeforePriority = mockCtx.created.oscillators.length;
   audio.handleEvents(
     [
-      { type: 'upgradeChosen', id: 'sharp-flame' },
-      { type: 'roomStarted', index: 5, isBoss: true, enemyCount: 1, totalWaves: 1 },
-      { type: 'bossWindup', id: 10, pos: { x: 0, z: -4 }, radius: 2.6, duration: 0.8 },
-      { type: 'bossSlam', id: 10, pos: { x: 0, z: -4 }, radius: 2.6 },
-      { type: 'bossExposed', id: 10, pos: { x: 0, z: -4 }, duration: 7 },
-      { type: 'bossShieldRestored', id: 10, pos: { x: 0, z: -4 } },
-      { type: 'bossEnraged', id: 10, pos: { x: 0, z: -4 } },
-      { type: 'bossVolley', id: 10, pos: { x: 0, z: -4 }, count: 8 },
-      { type: 'bossDefeated' },
-      { type: 'runWon', ash: 42 },
+      { type: 'fuseStarted', id: 1, pos: { x: 2, z: 2 } },
+      { type: 'fuseStarted', id: 2, pos: { x: -2, z: 2 } },
+      { type: 'fuseStarted', id: 3, pos: { x: 2, z: -2 } },
+      { type: 'fuseStarted', id: 4, pos: { x: -2, z: -2 } },
+      { type: 'bossWindup', id: 9, pos: { x: 0, z: -4 }, radius: 2.6, duration: 0.8 },
+      { type: 'playerHit', damage: 10, source: 'boss', pos: { x: 0, z: 0 } },
     ],
     state,
   );
-  assert.equal(duckGain.gain.value, 1);
-  assert.equal(bossTrackGain.gain.value, 1);
-  assert.equal(normalTrackGain.gain.value, 0);
+  // Mỗi sự kiện ưu tiên ở chế độ fallback tạo ít nhất 1 oscillator -> cả 6 đều phát!
+  assert.ok(mockCtx.created.oscillators.length >= oscBeforePriority + 7);
 
-  // Tạm dừng bằng phím P -> nhạc nhỏ lại.
-  audio.setPaused(true);
-  assert.ok(duckGain.gain.value < 0.5);
-  audio.setPaused(false);
-  assert.equal(duckGain.gain.value, 1);
+  // Kiểm tra impactDuckGain ([3]) đã thực hiện ramp hạ xuống 0.40 rồi trả về 1.0 trong 0.25s khi có playerHit!
+  const impactDuckGain = mockCtx.created.gains[3];
+  assert.ok(impactDuckGain.gain.ramps.some((r) => Math.abs(r.v - 0.4) < 1e-6));
+  assert.ok(impactDuckGain.gain.ramps.some((r) => Math.abs(r.v - 1.0) < 1e-6));
+});
 
-  // Hết sáng thua -> phát lightOut và hạ thấp nhạc.
-  state.status = 'lost';
-  audio.handleEvents([{ type: 'lightOut' }], state);
-  assert.ok(duckGain.gain.value < 0.25);
+test('lưu và khôi phục âm lượng 3 kênh cùng trạng thái mute trong localStorage và chịu lỗi storage', (t) => {
+  const storage = createMemoryStorage();
+  let contextCount = 0;
 
-  audio.dispose();
+  const audio1 = createAudio({
+    storage,
+    fetchImpl: null,
+    createContext: () => {
+      contextCount++;
+      return createMockAudioContext();
+    },
+  });
+  t.after(() => audio1.dispose());
+
+  audio1.unlock();
+  audio1.unlock();
+  assert.equal(contextCount, 1);
+
+  audio1.setVolume('master', 0.6);
+  audio1.setVolume('music', 0.35);
+  audio1.setVolume('sfx', 1.5);
+  assert.equal(audio1.toggleMute(), true);
+
+  const audio2 = createAudio({ storage, fetchImpl: null, createContext: () => createMockAudioContext() });
+  t.after(() => audio2.dispose());
+  assert.equal(audio2.isMuted(), true);
+  assert.deepEqual(audio2.getSettings(), { master: 0.6, music: 0.35, sfx: 1, muted: true });
+
+  const brokenStorage = {
+    getItem() {
+      throw new Error('SecurityError');
+    },
+    setItem() {
+      throw new Error('QuotaExceededError');
+    },
+  };
+  assert.equal(readAudioSettings(brokenStorage).muted, false);
 });

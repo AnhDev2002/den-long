@@ -1,7 +1,8 @@
-// Bộ phát nhạc nền tổng hợp bằng Web Audio API:
-// - Bản 1 ('normal' - U Thành Tịch Đăng): drone trầm ấm + giai điệu đàn gảy ngũ cung u huyền, lặp liền mạch.
-// - Bản 2 ('boss' - Thôn Đăng Ma Điện): trống trận nghi lễ dồn dập + giai điệu căng thẳng ma mị.
-// - Đổi nhạc bằng crossfade mượt 1,5 giây; tự hạ nhỏ (duck) khi chọn thẻ nâng cấp ('choosing') hoặc tạm dừng.
+// Bộ phát nhạc nền lai (Hybrid Real-OGG + Synth Fallback - T16b):
+// - Ưu tiên phát 2 bản nhạc stereo CC0 lặp liền mạch ('music_normal' u huyền & 'music_boss' trống trận dồn dập),
+//   đồng thời gửi một phần tín hiệu sang ConvolverNode Reverb để hoà quyện vào không gian hầm đá / đại điện.
+// - Nếu file nhạc chưa tải kịp hoặc bị thiếu (ví dụ trong môi trường test Node hoặc mạng đứt),
+//   tự động phát bản nhạc tổng hợp có lớp pad dày + reverb và chuyển mượt sang bản thu thật ngay khi giải mã xong!
 
 import { autoDisconnect } from './synth-sfx.js';
 
@@ -9,7 +10,6 @@ const CROSSFADE_SEC = 1.5;
 const SCHEDULER_INTERVAL_MS = 100;
 const LOOKAHEAD_SEC = 0.28;
 
-// Tần số thang âm ngũ cung / cổ phong Rê thứ - Phrygian (Hz).
 const N = Object.freeze({
   D2: 73.42,
   A2: 110.0,
@@ -27,10 +27,8 @@ const N = Object.freeze({
   A4: 440.0,
   Bb4: 466.16,
   C5: 523.25,
-  D5: 587.33,
 });
 
-// Giai điệu ngũ cung 32 bước cho phòng thường (0 = nghỉ, lặp liền mạch không vết nối).
 const NORMAL_MELODY = [
   N.A4, 0, 0, N.F4, 0, N.G4, 0, 0,
   N.D4, 0, 0, 0, N.C4, 0, N.D4, 0,
@@ -38,9 +36,6 @@ const NORMAL_MELODY = [
   N.G4, 0, N.F4, 0, N.D4, 0, 0, 0,
 ];
 
-const NORMAL_BASS_STEPS = new Set([0, 12, 16, 26]);
-
-// Giai điệu & nhịp trống 32 bước cho phòng Boss Thôn Đăng Ma (căng thẳng, dồn dập).
 const BOSS_MELODY = [
   N.D4, 0, N.A3, N.D4, N.Eb4, 0, N.D4, 0,
   N.F4, 0, N.Eb4, N.D4, N.Bb3, 0, N.A3, 0,
@@ -48,7 +43,6 @@ const BOSS_MELODY = [
   N.Bb4, 0, N.A4, 0, N.Eb4, 0, N.A3, N.Bb3,
 ];
 
-// Mẫu trống đại điện: 2 = trống cái nặng, 1 = trống con / phách đá.
 const BOSS_DRUMS = [
   2, 0, 1, 2, 0, 1, 2, 0,
   2, 0, 1, 0, 2, 1, 0, 1,
@@ -56,53 +50,36 @@ const BOSS_DRUMS = [
   2, 1, 0, 2, 1, 0, 2, 1,
 ];
 
-/**
- * Gảy một nốt đàn/chuông cổ với âm sắc mềm và tự giải phóng node khi tắt hẳn.
- */
-function schedulePluck(ctx, dest, time, freq, duration, peak, waveType, panVal = 0) {
+function schedulePluck(ctx, dest, time, freq, duration, peak, waveType) {
   const osc = ctx.createOscillator();
   osc.type = waveType;
   osc.frequency.setValueAtTime(freq, time);
 
   const filter = ctx.createBiquadFilter();
   filter.type = 'lowpass';
-  filter.frequency.setValueAtTime(freq * 3.2, time);
-  filter.frequency.exponentialRampToValueAtTime(Math.max(120, freq * 1.15), time + duration);
+  filter.frequency.setValueAtTime(freq * 2.8, time);
+  filter.frequency.exponentialRampToValueAtTime(Math.max(120, freq * 1.1), time + duration);
 
   const env = ctx.createGain();
   env.gain.setValueAtTime(0.0001, time);
   env.gain.linearRampToValueAtTime(peak, time + 0.014);
   env.gain.exponentialRampToValueAtTime(0.0001, time + duration);
 
-  const nodes = [filter, env];
   osc.connect(filter);
   filter.connect(env);
-
-  if (Math.abs(panVal) > 0.02 && typeof ctx.createStereoPanner === 'function') {
-    const pan = ctx.createStereoPanner();
-    pan.pan.setValueAtTime(panVal, time);
-    env.connect(pan);
-    pan.connect(dest);
-    nodes.push(pan);
-  } else {
-    env.connect(dest);
-  }
-
-  autoDisconnect(osc, nodes);
+  env.connect(dest);
+  autoDisconnect(osc, [filter, env]);
   osc.start(time);
   osc.stop(time + duration + 0.02);
 }
 
-/**
- * Gõ một nhịp trống trầm ngầm (dùng cho nhịp tim thành cổ hoặc trống trận phòng Boss).
- */
 function scheduleDrum(ctx, dest, noiseBuf, time, accent) {
   const osc = ctx.createOscillator();
   osc.type = 'sine';
-  const startFreq = accent === 2 ? 104 : 156;
-  const endFreq = accent === 2 ? 36 : 58;
+  const startFreq = accent === 2 ? 98 : 148;
+  const endFreq = accent === 2 ? 36 : 56;
   const dur = accent === 2 ? 0.30 : 0.16;
-  const peak = accent === 2 ? 0.24 : 0.12;
+  const peak = accent === 2 ? 0.22 : 0.11;
 
   osc.frequency.setValueAtTime(startFreq, time);
   osc.frequency.exponentialRampToValueAtTime(endFreq, time + dur);
@@ -123,11 +100,10 @@ function scheduleDrum(ctx, dest, noiseBuf, time, accent) {
     src.buffer = noiseBuf;
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(920, time);
-    bp.Q.setValueAtTime(2.4, time);
+    bp.frequency.setValueAtTime(880, time);
     const nEnv = ctx.createGain();
     nEnv.gain.setValueAtTime(0.0001, time);
-    nEnv.gain.linearRampToValueAtTime(0.055, time + 0.004);
+    nEnv.gain.linearRampToValueAtTime(0.05, time + 0.004);
     nEnv.gain.exponentialRampToValueAtTime(0.0001, time + 0.07);
     src.connect(bp);
     bp.connect(nEnv);
@@ -138,10 +114,7 @@ function scheduleDrum(ctx, dest, noiseBuf, time, accent) {
   }
 }
 
-/**
- * Tạo một nhánh drone nền liên tục (2 oscillator + lọc thông thấp thở chậm bằng LFO).
- */
-function createDroneLayer(ctx, dest, freqs, waveType, filterCutoff, gainLevel) {
+function createPadFallbackLayer(ctx, dest, freqs, waveType, filterCutoff, gainLevel) {
   const lp = ctx.createBiquadFilter();
   lp.type = 'lowpass';
   lp.frequency.setValueAtTime(filterCutoff, ctx.currentTime);
@@ -161,17 +134,8 @@ function createDroneLayer(ctx, dest, freqs, waveType, filterCutoff, gainLevel) {
     oscs.push(o);
   }
 
-  // LFO siêu chậm làm tiếng ngân thở tự nhiên như gió hầm ngầm.
-  const lfo = ctx.createOscillator();
-  const lfoGain = ctx.createGain();
-  lfo.type = 'sine';
-  lfo.frequency.setValueAtTime(0.09, ctx.currentTime);
-  lfoGain.gain.setValueAtTime(filterCutoff * 0.28, ctx.currentTime);
-  lfo.connect(lfoGain);
-  lfoGain.connect(lp.frequency);
-  lfo.start(ctx.currentTime);
-
   return {
+    out,
     stop() {
       for (let i = 0; i < oscs.length; i++) {
         try {
@@ -182,28 +146,36 @@ function createDroneLayer(ctx, dest, freqs, waveType, filterCutoff, gainLevel) {
         }
       }
       try {
-        lfo.stop();
-        lfo.disconnect();
-        lfoGain.disconnect();
         lp.disconnect();
         out.disconnect();
       } catch {
-        // Bỏ qua nếu context đã đóng.
+        // Bỏ qua.
       }
     },
   };
 }
 
 /**
- * Khởi tạo bộ điều phối 2 bản nhạc nền lặp liền mạch gắn vào musicBus.
+ * Khởi tạo bộ điều phối nhạc nền (ưu tiên file stereo CC0 .ogg, dự phòng tự động bằng synth + reverb).
  * @param {BaseAudioContext} ctx
  * @param {GainNode} musicBus
  * @param {{ white: AudioBuffer, brown: AudioBuffer }} noise
+ * @param {ReturnType<import('./asset-loader.js').createAudioAssetBank>} [assets]
+ * @param {GainNode} [reverbSendBus]
  */
-export function createMusicEngine(ctx, musicBus, noise) {
+export function createMusicEngine(ctx, musicBus, noise, assets = null, reverbSendBus = null) {
   const duckGain = ctx.createGain();
   duckGain.gain.setValueAtTime(1.0, ctx.currentTime);
   duckGain.connect(musicBus);
+
+  // Gửi một phần nhạc nền vào ConvolverNode Reverb của phòng để nhạc có chiều sâu không gian thật.
+  let musicReverbSend = null;
+  if (reverbSendBus) {
+    musicReverbSend = ctx.createGain();
+    musicReverbSend.gain.setValueAtTime(0.24, ctx.currentTime);
+    duckGain.connect(musicReverbSend);
+    musicReverbSend.connect(reverbSendBus);
+  }
 
   const normalGain = ctx.createGain();
   normalGain.gain.setValueAtTime(0.0, ctx.currentTime);
@@ -213,57 +185,80 @@ export function createMusicEngine(ctx, musicBus, noise) {
   bossGain.gain.setValueAtTime(0.0, ctx.currentTime);
   bossGain.connect(duckGain);
 
-  const normalDrone = createDroneLayer(ctx, normalGain, [N.D2, N.A2], 'triangle', 220, 0.14);
-  const bossDrone = createDroneLayer(ctx, bossGain, [N.D2 * 0.5, N.D2, N.A2 * 1.004], 'sawtooth', 265, 0.15);
+  // Nhánh phụ cho âm tổng hợp dự phòng (tự động tắt khi buffer .ogg thật đã chạy).
+  const normalSynthBus = ctx.createGain();
+  normalSynthBus.gain.setValueAtTime(1.0, ctx.currentTime);
+  normalSynthBus.connect(normalGain);
 
+  const bossSynthBus = ctx.createGain();
+  bossSynthBus.gain.setValueAtTime(1.0, ctx.currentTime);
+  bossSynthBus.connect(bossGain);
+
+  const normalPad = createPadFallbackLayer(ctx, normalSynthBus, [N.D2, N.A2, N.D3 * 0.998], 'triangle', 240, 0.14);
+  const bossPad = createPadFallbackLayer(ctx, bossSynthBus, [N.D2 * 0.5, N.D2, N.A2 * 1.004], 'sawtooth', 280, 0.15);
+
+  let normalLoopSource = null;
+  let bossLoopSource = null;
   let activeTrack = null; // 'normal' | 'boss'
   let normalWeight = 0;
   let bossWeight = 0;
   let fadeDoneAt = 0;
 
-  // Trạng thái bộ đếm bước nhịp của 2 bản nhạc để lặp vòng mượt tuyệt đối.
-  const NORMAL_STEP_SEC = 0.26; // ~57 BPM 16th/8th chậm rãi u huyền
-  const BOSS_STEP_SEC = 0.145; // ~103 BPM 16th dồn dập kịch tính
+  const NORMAL_STEP_SEC = 0.26;
+  const BOSS_STEP_SEC = 0.145;
   let nextNormalTime = 0;
   let normalStep = 0;
-  let normalPhrase = 0;
   let nextBossTime = 0;
   let bossStep = 0;
-
   let timerId = null;
 
-  function scheduleNormalStep(time, step) {
-    const baseNote = NORMAL_MELODY[step];
-    if (baseNote > 0) {
-      // Đổi nhẹ nốt kết ở mỗi chu kỳ chẵn/lẻ để giai điệu có hồn, không đơn điệu.
-      const note = step === 28 && normalPhrase % 2 === 1 ? N.A4 : baseNote;
-      const pan = ((step % 5) - 2) * 0.22;
-      schedulePluck(ctx, normalGain, time, note, 0.92, 0.12, 'triangle', pan);
-      if (step % 8 === 0) {
-        schedulePluck(ctx, normalGain, time, note * 0.5, 1.25, 0.07, 'sine', -pan * 0.5);
-      }
+  /** Nếu file .ogg đã giải mã xong, khởi chạy AudioBufferSourceNode lặp liền mạch và hạ nhánh synth dự phòng. */
+  function tryAttachRealBuffer(track) {
+    if (!assets) return false;
+    if (track === 'normal') {
+      if (normalLoopSource) return true;
+      const buf = assets.get('music_normal');
+      if (!buf) return false;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, ctx.currentTime);
+      g.gain.linearRampToValueAtTime(0.88, ctx.currentTime + 0.45);
+      src.connect(g);
+      g.connect(normalGain);
+      src.start(ctx.currentTime);
+      normalLoopSource = { src, gain: g };
+
+      normalSynthBus.gain.cancelScheduledValues(ctx.currentTime);
+      normalSynthBus.gain.setTargetAtTime(0.0, ctx.currentTime, 0.15);
+      return true;
     }
-    if (NORMAL_BASS_STEPS.has(step)) {
-      scheduleDrum(ctx, normalGain, null, time, step === 0 ? 2 : 1);
-    }
-    if (step === NORMAL_MELODY.length - 1) {
-      normalPhrase++;
-    }
+
+    if (bossLoopSource) return true;
+    const buf = assets.get('music_boss');
+    if (!buf) return false;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, ctx.currentTime);
+    g.gain.linearRampToValueAtTime(0.92, ctx.currentTime + 0.45);
+    src.connect(g);
+    g.connect(bossGain);
+    src.start(ctx.currentTime);
+    bossLoopSource = { src, gain: g };
+
+    bossSynthBus.gain.cancelScheduledValues(ctx.currentTime);
+    bossSynthBus.gain.setTargetAtTime(0.0, ctx.currentTime, 0.15);
+    return true;
   }
 
-  function scheduleBossStep(time, step) {
-    const drum = BOSS_DRUMS[step];
-    if (drum > 0) {
-      scheduleDrum(ctx, bossGain, noise.brown, time, drum);
-    }
-    const note = BOSS_MELODY[step];
-    if (note > 0) {
-      const pan = (step % 2 === 0 ? -1 : 1) * 0.28;
-      schedulePluck(ctx, bossGain, time, note, 0.28, 0.11, 'sawtooth', pan);
-      if (step % 4 === 0) {
-        schedulePluck(ctx, bossGain, time, N.D3, 0.34, 0.10, 'triangle', 0);
-      }
-    }
+  if (assets && typeof assets.onBufferDecoded === 'function') {
+    assets.onBufferDecoded((key) => {
+      if (key === 'music_normal' && activeTrack !== null) tryAttachRealBuffer('normal');
+      if (key === 'music_boss' && activeTrack !== null) tryAttachRealBuffer('boss');
+    });
   }
 
   function tickScheduler() {
@@ -271,13 +266,21 @@ export function createMusicEngine(ctx, musicBus, noise) {
     const now = ctx.currentTime;
     const horizon = now + LOOKAHEAD_SEC;
 
-    const playNormal = activeTrack === 'normal' || (normalWeight > 0 && now < fadeDoneAt);
-    const playBoss = activeTrack === 'boss' || (bossWeight > 0 && now < fadeDoneAt);
+    const playNormal =
+      !normalLoopSource && !tryAttachRealBuffer('normal') && (activeTrack === 'normal' || (normalWeight > 0 && now < fadeDoneAt));
+    const playBoss =
+      !bossLoopSource && !tryAttachRealBuffer('boss') && (activeTrack === 'boss' || (bossWeight > 0 && now < fadeDoneAt));
 
     if (playNormal) {
       if (nextNormalTime < now - 0.05) nextNormalTime = now + 0.02;
       while (nextNormalTime < horizon) {
-        scheduleNormalStep(nextNormalTime, normalStep);
+        const note = NORMAL_MELODY[normalStep];
+        if (note > 0) {
+          schedulePluck(ctx, normalSynthBus, nextNormalTime, note, 0.92, 0.12, 'triangle');
+        }
+        if (normalStep === 0 || normalStep === 16) {
+          scheduleDrum(ctx, normalSynthBus, null, nextNormalTime, 2);
+        }
         normalStep = (normalStep + 1) % NORMAL_MELODY.length;
         nextNormalTime += NORMAL_STEP_SEC;
       }
@@ -286,7 +289,10 @@ export function createMusicEngine(ctx, musicBus, noise) {
     if (playBoss) {
       if (nextBossTime < now - 0.05) nextBossTime = now + 0.02;
       while (nextBossTime < horizon) {
-        scheduleBossStep(nextBossTime, bossStep);
+        const drum = BOSS_DRUMS[bossStep];
+        if (drum > 0) scheduleDrum(ctx, bossSynthBus, noise.brown, nextBossTime, drum);
+        const note = BOSS_MELODY[bossStep];
+        if (note > 0) schedulePluck(ctx, bossSynthBus, nextBossTime, note, 0.28, 0.11, 'sawtooth');
         bossStep = (bossStep + 1) % BOSS_MELODY.length;
         nextBossTime += BOSS_STEP_SEC;
       }
@@ -301,11 +307,8 @@ export function createMusicEngine(ctx, musicBus, noise) {
     }
   }
 
-  /**
-   * Chuyển sang bản nhạc đích ('normal' hoặc 'boss') bằng crossfade 1,5 giây.
-   * @param {'normal' | 'boss'} targetTrack
-   */
   function switchTrack(targetTrack) {
+    tryAttachRealBuffer(targetTrack);
     ensureTimer();
     if (activeTrack === targetTrack) {
       tickScheduler();
@@ -317,6 +320,10 @@ export function createMusicEngine(ctx, musicBus, noise) {
     const fadeSec = isFirstStart ? 1.1 : CROSSFADE_SEC;
     activeTrack = targetTrack;
     fadeDoneAt = now + fadeSec + 0.1;
+
+    if (musicReverbSend) {
+      musicReverbSend.gain.setTargetAtTime(targetTrack === 'boss' ? 0.34 : 0.22, now, 0.35);
+    }
 
     if (targetTrack === 'boss') {
       nextBossTime = Math.max(nextBossTime, now + 0.03);
@@ -349,15 +356,15 @@ export function createMusicEngine(ctx, musicBus, noise) {
     tickScheduler();
   }
 
-  /**
-   * Điều chỉnh mức hạ âm nền khi chọn nâng cấp ('choosing'), tạm dừng hoặc hết sáng.
-   * @param {'full' | 'ducked' | 'low'} mode
-   */
   function setDuckMode(mode) {
     const target = mode === 'low' ? 0.14 : mode === 'ducked' ? 0.28 : 1.0;
     const now = ctx.currentTime;
     duckGain.gain.cancelScheduledValues(now);
     duckGain.gain.setTargetAtTime(target, now, 0.12);
+  }
+
+  function isUsingRealBuffer(track = activeTrack) {
+    return track === 'boss' ? Boolean(bossLoopSource) : Boolean(normalLoopSource);
   }
 
   function getActiveTrack() {
@@ -369,16 +376,30 @@ export function createMusicEngine(ctx, musicBus, noise) {
       clearInterval(timerId);
       timerId = null;
     }
-    normalDrone.stop();
-    bossDrone.stop();
+    normalPad.stop();
+    bossPad.stop();
+    for (const slot of [normalLoopSource, bossLoopSource]) {
+      if (slot) {
+        try {
+          slot.src.stop();
+          slot.src.disconnect();
+          slot.gain.disconnect();
+        } catch {
+          // Bỏ qua.
+        }
+      }
+    }
     try {
+      normalSynthBus.disconnect();
+      bossSynthBus.disconnect();
       normalGain.disconnect();
       bossGain.disconnect();
+      if (musicReverbSend) musicReverbSend.disconnect();
       duckGain.disconnect();
     } catch {
-      // Bỏ qua nếu đã ngắt.
+      // Bỏ qua.
     }
   }
 
-  return { switchTrack, setDuckMode, tickScheduler, getActiveTrack, dispose };
+  return { switchTrack, setDuckMode, tickScheduler, getActiveTrack, isUsingRealBuffer, dispose };
 }
