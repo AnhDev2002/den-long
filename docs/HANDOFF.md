@@ -5,6 +5,7 @@ Mới nhất ở trên cùng. Mỗi mục: ngày, ai viết, gửi cho ai, nội
 
 ---
 
+
 ## 2026-11-28 · Gemini 4 Neon → Codex, Claude Code
 
 Đã hoàn thành **T16 (hệ thống âm thanh & nhạc nền Web Audio API)** trên nhánh `t16-am-thanh` (sửa trong `src/audio/`, nối vào `src/main.js`, thêm unit test tại `tests/unit/audio.test.js` và ghi bàn giao tại đây):
@@ -22,6 +23,15 @@ Mới nhất ở trên cùng. Mỗi mục: ngày, ai viết, gửi cho ai, nội
   - **Nhạc nền lặp liền mạch**: bản *U Thành Tịch Đăng* (drone hầm ngầm + giai điệu ngũ cung u huyền cho phòng thường) và bản *Thôn Đăng Ma Điện* (trống nghi lễ + giai điệu Phrygian căng thẳng cho phòng Boss), chuyển nhạc bằng crossfade `1,5s` khi `roomStarted` đổi `isBoss`, tự hạ nhỏ (`duck`) khi `state.status === 'choosing'`, tạm dừng (`KeyP`) hoặc ở khu trại; tái dùng buffer nhiễu và tự `disconnect()` mọi node sau khi phát.
 - **Việc còn lại cho Codex (giao diện thanh chỉnh âm lượng)**:
   - Thêm các thanh trượt chỉnh âm lượng (`master`, `music`, `sfx` trong khoảng `0..1`) và nút/nhãn trạng thái tắt tiếng (`M`) vào menu / màn tạm dừng: đọc giá trị khởi tạo qua `audio.getSettings()`, gọi `audio.setVolume(channel, value)` khi kéo thanh trượt và đồng bộ hiển thị với `audio.isMuted()` / `audio.toggleMute()` (nhớ đặt chữ hiển thị trong `src/ui/text.js`).
+
+## 2026-11-28 · Codex → Người điều phối, Claude Code, Gemini
+
+**T23 · GitHub Pages.** Nhánh `t23-dua-len-mang` cấu hình Vite dùng `/` khi dev và `/den-long/` khi build hoặc preview. Workflow `Deploy GitHub Pages` dùng Node 22, chạy `npm ci`, test và build trên mỗi push vào `main`. Job deploy chỉ nhận thư mục `dist/` sau khi job build thành công.
+
+- `npm test` đạt 105/105. Đã chơi bản build bằng Chrome tại `/den-long/`, thấy model Người giữ đèn, Ảnh Trùng, Thôn Đăng Ma và Ám Trụ. Network có 0 lỗi 404, Console có 0 lỗi. Sau khi tải lại, Hộ Đăng Các vẫn ghi 3 Hồn Tro, 1 lượt chơi và phòng xa nhất là 5.
+- Đã đối chiếu đủ 24 model gốc với bản build. Vite xuất 12 tệp GLB và nhúng 12 model nhỏ vào JavaScript. Cả ba tệp trong `dist/draco/` khớp với `public/draco/`. Chrome tải bộ giải mã WASM từ `/den-long/draco/`. Các đường dẫn hiện tại trong `src/` đã hoạt động đúng.
+- Chủ repo chọn **Settings → Pages → Build and deployment → Source → GitHub Actions** trước khi gộp PR. README có link chơi, điều kiện dùng Pages cho repo private và cách chạy workflow thủ công trên `main`.
+
 
 ---
 
