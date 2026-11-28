@@ -1,0 +1,36 @@
+#screen[data-mode="camp"] { width: min(58rem, calc(100% - 1.5rem)); }
+#camp { padding: clamp(1rem, 3vw, 2rem); }
+.camp-header, .camp-actions, .camp-purse, #camp-items li, #camp dl div {
+  display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+}
+.camp-header { padding-bottom: 1.25rem; border-bottom: 1px solid var(--line); }
+.camp-header h1 { font-size: clamp(2.25rem, 5vw, 3.8rem); }
+.camp-purse { color: var(--gold); gap: .6rem; white-space: nowrap; }
+.camp-purse strong { font: 2rem/1 Cambria, serif; font-variant-numeric: tabular-nums; }
+.camp-body { display: grid; grid-template-columns: 2.5fr 1fr; gap: clamp(1rem, 3vw, 2rem); }
+#camp h2 { margin: 1.15rem 0 .75rem; color: var(--gold); font: 1.25rem Cambria, serif; }
+#camp-items { display: grid; gap: .45rem; margin: 0; padding: 0; list-style: none; }
+#camp-items li {
+  padding: .6rem .85rem; border: 1px solid #614c41; border-radius: .5rem;
+  background: linear-gradient(110deg, #30262a, #251e23);
+}
+#camp-items strong { color: #ffdfaa; font: 600 1.12rem Cambria, serif; }
+#camp-items small { margin-left: .6rem; color: #d9b889; white-space: nowrap; }
+#camp-items p { margin: .2rem 0 0; font-size: .83rem; color: #d3c5b8; }
+#camp-items button {
+  flex: none; padding: .45rem .65rem; border: 1px solid #c29762; border-radius: .35rem;
+  background: #46352a; color: #ffe1a4; font: inherit; font-size: .85rem; cursor: pointer;
+}
+#camp-items button:disabled { opacity: .53; cursor: default; }
+#camp-items button:enabled:hover, #camp-items button:focus-visible { border-color: var(--gold); background: #57402d; }
+#camp dl { margin: 0; }
+#camp dl div { padding: .65rem 0; border-bottom: 1px solid #503e36; font-size: .86rem; }
+#camp dd { margin: 0; color: var(--gold); font-variant-numeric: tabular-nums; }
+.camp-actions { margin-top: 1.2rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.actions #camp-reset, .actions #enter-camp { background: transparent; color: var(--paper); border-color: var(--line); }
+@media (max-width: 680px) {
+  .camp-body { grid-template-columns: 1fr; gap: 0; }
+  #camp dl { display: grid; grid-template-columns: 1fr 1fr; column-gap: 1rem; }
+  #camp-items li { gap: .5rem; }
+  .camp-actions button { padding-inline: .8rem; }
+}

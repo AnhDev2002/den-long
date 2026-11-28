@@ -5,6 +5,7 @@ import lightData from '../data/light.json';
 import enemiesData from '../data/enemies.json';
 import upgradesData from '../data/upgrades.json';
 import roomsData from '../data/rooms.json';
+import metaData from '../data/meta.json';
 
 import { LOGIC_STEP } from './core/constants.js';
 import { createLoop } from './core/loop.js';
@@ -16,6 +17,8 @@ import { createRenderer } from './render/renderer.js';
 import { showUpgradePicker } from './ui/upgrade-picker.js';
 import { createGameUI } from './ui/game-ui.js';
 import { showImeNotice } from './ui/ime-notice.js';
+import { applyMeta, buyUpgrade, finishRun, newSave, readSave, writeSave } from './meta/meta.js';
+import { createCamp } from './ui/camp.js';
 
 const data = {
   player: playerData,
@@ -23,10 +26,13 @@ const data = {
   enemies: enemiesData,
   upgrades: upgradesData,
   rooms: roomsData,
+  meta: metaData,
 };
 
 const canvas = document.getElementById('game');
 let state = createGame(data);
+let save = readSave(metaData.upgrades);
+let runId;
 
 const renderer = createRenderer(canvas, state);
 const input = createInput(canvas, {
@@ -34,16 +40,37 @@ const input = createInput(canvas, {
   onImeDetected: showImeNotice,
 });
 let session = 'menu';
-const ui = createGameUI({ onStart: resume, onResume: resume, onRestart: restart });
+const ui = createGameUI({ onStart: restart, onResume: resume, onRestart: restart, onCamp: openCamp });
+const camp = createCamp(metaData.upgrades, {
+  onStart: restart,
+  onBuy: item => updateSave(buyUpgrade(save, item)),
+  onReset: () => updateSave(newSave()),
+});
 
 let closePicker = null;
 
 function handleEvents(events) {
+  if (state.status === 'lost' || state.status === 'won') {
+    updateSave(finishRun(save, runId, state));
+  }
   renderer.handleEvents(events);
   for (const e of events) {
     if (e.type === 'roomCleared') openPicker();
   }
   ui.handleEvents(events, state);
+}
+
+function updateSave(next) {
+  if (next === save) return;
+  save = next;
+  writeSave(save);
+  if (session === 'camp') camp.render(save);
+}
+
+function openCamp() {
+  session = 'camp';
+  camp.open(save);
+  ui.showScreen('camp');
 }
 
 function openPicker() {
@@ -72,10 +99,11 @@ function resume() {
 function restart() {
   if (closePicker) closePicker();
   closePicker = null;
-  state = createGame(data);
+  runId = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
+  state = createGame(applyMeta(data, save, Math.random()));
   session = 'active';
   input.clearEdges();
-  ui.newRun();
+  ui.newRun(data.upgrades.find(card => card.id === state.data.startingCard));
 }
 
 const loop = createLoop({
@@ -101,7 +129,7 @@ window.addEventListener('keydown', (e) => {
     if (!e.repeat) ui.toggleStats();
     return;
   }
-  if (e.repeat || session === 'menu') return;
+  if (e.repeat || session === 'menu' || session === 'camp') return;
   if (e.code === 'KeyP' && state.status === 'playing') {
     if (session === 'paused') resume();
     else {
@@ -114,7 +142,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyR') restart();
   if (session !== 'active') return;
   if (e.code === 'KeyK' && state.status === 'playing') damageLight(state.light, 10);
-  if (e.code === 'KeyB' && state.status !== 'lost') {
+  if (e.code === 'KeyB' && state.status !== 'lost' && state.status !== 'won') {
     if (closePicker) closePicker();
     closePicker = null;
     jumpToRoom(state, state.data.rooms.bossRoom);

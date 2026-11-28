@@ -14,8 +14,8 @@ function setText(element, text) {
   if (element.textContent !== text) element.textContent = text;
 }
 
-/** @param {{onStart: Function, onResume: Function, onRestart: Function}} actions */
-export function createGameUI({ onStart, onResume, onRestart }) {
+/** @param {{onStart: Function, onResume: Function, onRestart: Function, onCamp: Function}} actions */
+export function createGameUI({ onStart, onResume, onRestart, onCamp }) {
   const hud = byId('hud');
   const screen = byId('screen');
   const light = byId('light-panel');
@@ -46,6 +46,7 @@ export function createGameUI({ onStart, onResume, onRestart }) {
   start.addEventListener('click', onStart);
   resume.addEventListener('click', onResume);
   restart.addEventListener('click', onRestart);
+  byId('enter-camp').addEventListener('click', onCamp);
   screen.addEventListener('cancel', (event) => event.preventDefault());
   function guardResultInput(event) {
     if (resultOpenedAt === null || !blocksResultInput(performance.now() - resultOpenedAt, event.key)) return;
@@ -65,15 +66,21 @@ export function createGameUI({ onStart, onResume, onRestart }) {
 
   function showScreen(mode, state) {
     const results = mode === 'lost' || mode === 'won';
+    const inCamp = mode === 'camp';
     screen.dataset.mode = mode;
+    screen.querySelector('.screen-layout').hidden = inCamp;
+    byId('camp').hidden = !inCamp;
+    screen.setAttribute('aria-labelledby', inCamp ? 'camp-title' : 'screen-title');
     byId('screen-title').textContent = {
-      menu: TEXT.gameTitle, paused: TEXT.states.paused, lost: TEXT.states.lost, won: TEXT.states.won,
+      menu: TEXT.gameTitle, paused: TEXT.states.paused, lost: TEXT.states.lost, won: TEXT.states.won, camp: TEXT.camp.title,
     }[mode];
     byId('controls').hidden = mode !== 'menu';
     byId('results').hidden = !results;
     start.hidden = mode !== 'menu';
     resume.hidden = mode !== 'paused';
-    restart.hidden = mode === 'menu';
+    restart.hidden = !(mode === 'paused' || results);
+    byId('enter-camp').hidden = !(mode === 'menu' || results);
+    byId('enter-camp').textContent = results ? TEXT.camp.enter : TEXT.camp.title;
     hud.hidden = mode !== 'paused';
     if (results) {
       byId('result-rooms').textContent = `${cleared}/${state.room.total}`;
@@ -83,7 +90,7 @@ export function createGameUI({ onStart, onResume, onRestart }) {
     }
     resultOpenedAt = results ? performance.now() : null;
     if (!screen.open) screen.showModal();
-    if (results) {
+    if (results || inCamp) {
       screen.tabIndex = -1;
       screen.focus();
     } else {
@@ -172,7 +179,7 @@ export function createGameUI({ onStart, onResume, onRestart }) {
     lastSample = now;
   }
 
-  function newRun() {
+  function newRun(startingCard) {
     cleared = 0;
     clearTimeout(restoreTimer);
     restore.hidden = true;
@@ -180,6 +187,11 @@ export function createGameUI({ onStart, onResume, onRestart }) {
     waveBanner.hidden = true;
     light.classList.remove('hit');
     play();
+    if (startingCard) {
+      waveBanner.textContent = TEXT.camp.startingCard(startingCard.name);
+      waveBanner.hidden = false;
+      waveTimer = setTimeout(() => { waveBanner.hidden = true; }, 2500);
+    }
   }
 
   showScreen('menu');

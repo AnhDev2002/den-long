@@ -1,0 +1,33 @@
+{
+  "startingCards": 0,
+  "upgrades": [
+    {
+      "id": "quang-hai",
+      "prices": [20, 40, 70],
+      "effects": [
+        { "stat": "light.max", "op": "add", "value": 10 },
+        { "stat": "light.start", "op": "add", "value": 10 }
+      ]
+    },
+    {
+      "id": "viem-phong",
+      "prices": [20, 40, 70],
+      "effects": [{ "stat": "player.attack.damage", "op": "mul", "value": 1.1 }]
+    },
+    {
+      "id": "tu-quang",
+      "prices": [25, 50],
+      "effects": [{ "stat": "light.restoreOnRoomClear", "op": "add", "value": 5 }]
+    },
+    {
+      "id": "vo-anh",
+      "prices": [30, 60],
+      "effects": [{ "stat": "player.dash.cooldown", "op": "mul", "value": 0.9 }]
+    },
+    {
+      "id": "khai-tam",
+      "prices": [90],
+      "effects": [{ "stat": "meta.startingCards", "op": "add", "value": 1 }]
+    }
+  ]
+}
