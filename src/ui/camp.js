@@ -47,7 +47,7 @@ export function createCamp(catalog, { onBuy, onReset, onStart }) {
 
   function render(save) {
     document.getElementById('camp-ash').textContent = save.ash;
-    document.getElementById('camp-runs').textContent = save.completedRuns.length;
+    document.getElementById('camp-runs').textContent = save.totalRuns;
     document.getElementById('camp-wins').textContent = save.wins;
     document.getElementById('camp-furthest').textContent = save.furthestRoom || TEXT.camp.noRecord;
     document.getElementById('camp-fastest').textContent = save.bestTime === null ? TEXT.camp.noRecord : formatTime(save.bestTime);

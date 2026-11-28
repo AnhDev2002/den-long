@@ -34,6 +34,16 @@ test('mỗi lượt nhận bản sao riêng và cộng đúng các cấp đã mu
   assert.deepEqual(applyMeta(base, newSave()), base);
 });
 
+test('mua Quang Hải đến cấp 3 thì lượt mới bắt đầu với 130/130 Linh Quang', () => {
+  const item = catalog.find(item => item.id === 'quang-hai');
+  let save = { ...newSave(), ash: 130 };
+  for (let i = 0; i < 3; i++) save = buyUpgrade(save, item);
+  assert.equal(save.levels[item.id], 3);
+  const { light } = createGame(applyMeta(base, save));
+  assert.equal(light.max, 130);
+  assert.equal(light.value, 130);
+});
+
 test('Khai Tâm rút đúng một thẻ theo lần rút đầu lượt, kể cả thẻ đặc biệt', () => {
   const save = { ...newSave(), levels: { 'khai-tam': 1 } };
   const first = applyMeta(base, save, 0);
@@ -65,12 +75,46 @@ function memoryStorage() {
 
 test('bản lưu trống, sai JSON, sai kiểu hoặc kho bị chặn đều an toàn', () => {
   for (const bad of [null, '{', 'null', '[]', '{}', JSON.stringify({ ...newSave(), ash: -2 }),
-    JSON.stringify({ ...newSave(), levels: { 'quang-hai': 99 } })]) {
+    JSON.stringify({ ...newSave(), totalRuns: -1 })]) {
     assert.deepEqual(readSave(catalog, { getItem: () => bad }), newSave());
   }
   const blocked = { getItem() { throw Error(); }, setItem() { throw Error(); } };
   assert.deepEqual(readSave(catalog, blocked), newSave());
   assert.equal(writeSave(newSave(), blocked), false);
+});
+
+const progress = {
+  ash: 83, totalRuns: 2, completedRuns: ['a', 'b'], wins: 1, furthestRoom: 5, bestTime: 95,
+};
+
+test('bỏ qua id nâng cấp đã xoá và giữ nguyên tiến độ', () => {
+  const saved = { ...progress, levels: { retired: 2, 'quang-hai': 1 } };
+  assert.deepEqual(readSave(catalog, { getItem: () => JSON.stringify(saved) }),
+    { ...progress, levels: { 'quang-hai': 1 } });
+});
+
+test('kẹp cấp theo danh mục hiện tại và giữ nguyên tiến độ', () => {
+  const saved = { ...progress, levels: { 'quang-hai': 5, 'tu-quang': 1 } };
+  assert.deepEqual(readSave(catalog, { getItem: () => JSON.stringify(saved) }),
+    { ...progress, levels: { 'quang-hai': 3, 'tu-quang': 1 } });
+});
+
+test('bản lưu v1 cũ giữ tổng lượt và số lần thắng dù chỉ giữ 20 mã gần nhất', () => {
+  const ids = Array.from({ length: 35 }, (_, i) => String(i));
+  const old = { ash: 140, levels: {}, completedRuns: ids, wins: 28, furthestRoom: 5, bestTime: 99 };
+  const migrated = readSave(catalog, { getItem: () => JSON.stringify(old) });
+  assert.deepEqual(migrated, { ...old, totalRuns: 35, completedRuns: ids.slice(-20) });
+  const result = { status: 'won', ash: 20, room: { index: 5 }, time: 105 };
+  const next = finishRun(migrated, '35', result);
+  assert.equal(next.totalRuns, 36);
+  assert.deepEqual(next.completedRuns, [...ids.slice(-19), '35']);
+  assert.equal(next.wins, 29);
+  assert.equal(next.ash, 160);
+  const storage = memoryStorage();
+  writeSave(next, storage);
+  const loaded = readSave(catalog, storage);
+  assert.deepEqual(loaded, next);
+  for (const id of loaded.completedRuns) assert.equal(finishRun(loaded, id, result), loaded);
 });
 
 test('ghi thưởng một lần cả sau tải lại, chỉ tính lượt kết thúc và kỷ lục thắng', () => {
@@ -89,6 +133,7 @@ test('ghi thưởng một lần cả sau tải lại, chỉ tính lượt kết 
   assert.equal(finishRun(save, 'a', result), save);
   assert.equal(save.ash, 112);
   assert.equal(save.completedRuns.length, 4);
+  assert.equal(save.totalRuns, 4);
   assert.equal(save.wins, 3);
   assert.equal(save.furthestRoom, 5);
   assert.equal(save.bestTime, 135);

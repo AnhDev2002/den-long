@@ -4,7 +4,10 @@
     {
       "id": "quang-hai",
       "prices": [20, 40, 70],
-      "effects": [{ "stat": "light.max", "op": "add", "value": 10 }]
+      "effects": [
+        { "stat": "light.max", "op": "add", "value": 10 },
+        { "stat": "light.start", "op": "add", "value": 10 }
+      ]
     },
     {
       "id": "viem-phong",

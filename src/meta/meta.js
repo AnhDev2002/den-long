@@ -1,10 +1,11 @@
 import { applyUpgrade, availableUpgrades, rollChoices } from '../upgrades/upgrades.js';
 
 const SAVE_KEY = 'den-long.save.v1';
+const RECENT_RUN_LIMIT = 20;
 
-/** @returns {{ash: number, levels: Record<string, number>, completedRuns: string[], wins: number, furthestRoom: number, bestTime: number|null}} */
+/** @returns {{ash: number, levels: Record<string, number>, totalRuns: number, completedRuns: string[], wins: number, furthestRoom: number, bestTime: number|null}} */
 export function newSave() {
-  return { ash: 0, levels: {}, completedRuns: [], wins: 0, furthestRoom: 0, bestTime: null };
+  return { ash: 0, levels: {}, totalRuns: 0, completedRuns: [], wins: 0, furthestRoom: 0, bestTime: null };
 }
 
 const isCount = n => Number.isSafeInteger(n) && n >= 0;
@@ -14,15 +15,21 @@ export function readSave(catalog, storage) {
   try {
     const save = JSON.parse((storage ?? globalThis.localStorage).getItem(SAVE_KEY));
     if (!save || !isCount(save.ash) || !isCount(save.furthestRoom) || !isCount(save.wins)
-      || !Array.isArray(save.completedRuns) || !save.completedRuns.every(id => typeof id === 'string' && id.length)
-      || save.wins > save.completedRuns.length
-      || !(save.bestTime === null || (Number.isFinite(save.bestTime) && save.bestTime >= 0))
-      || !save.levels || typeof save.levels !== 'object' || Array.isArray(save.levels)) return newSave();
-    for (const [id, level] of Object.entries(save.levels)) {
-      const item = catalog.find(item => item.id === id);
-      if (!item || !isCount(level) || level > item.prices.length) return newSave();
+      || !(save.bestTime === null || (Number.isFinite(save.bestTime) && save.bestTime >= 0))) return newSave();
+
+    const history = Array.isArray(save.completedRuns)
+      ? save.completedRuns.filter(id => typeof id === 'string' && id.length > 0)
+      : [];
+    // Bản v1 trước đây đếm lượt bằng toàn bộ lịch sử, nên lấy tổng trước khi cắt.
+    const totalRuns = save.totalRuns === undefined ? history.length : save.totalRuns;
+    if (!isCount(totalRuns) || totalRuns < save.wins || totalRuns < history.length) return newSave();
+
+    const levels = {};
+    for (const { id, prices } of catalog) {
+      const level = save.levels?.[id];
+      if (isCount(level)) levels[id] = Math.min(level, prices.length);
     }
-    return save;
+    return { ...save, levels, totalRuns, completedRuns: history.slice(-RECENT_RUN_LIMIT) };
   } catch {
     return newSave();
   }
@@ -53,7 +60,8 @@ export function finishRun(save, runId, state) {
   return {
     ...save,
     ash: save.ash + state.ash,
-    completedRuns: [...save.completedRuns, runId],
+    totalRuns: save.totalRuns + 1,
+    completedRuns: [...save.completedRuns, runId].slice(-RECENT_RUN_LIMIT),
     wins: save.wins + Number(won),
     furthestRoom: Math.max(save.furthestRoom, state.room.index),
     bestTime: won ? Math.min(save.bestTime ?? Infinity, state.time) : save.bestTime,

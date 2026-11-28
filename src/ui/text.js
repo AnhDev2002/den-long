@@ -56,7 +56,7 @@ export const TEXT = Object.freeze({
   }),
 
   meta: Object.freeze({
-    'quang-hai': { name: 'Quang Hải', description: 'Tăng 10 Linh Quang tối đa mỗi cấp.' },
+    'quang-hai': { name: 'Quang Hải', description: 'Mỗi cấp tăng 10 Linh Quang tối đa và 10 Linh Quang đầu lượt.' },
     'viem-phong': { name: 'Viêm Phong', description: 'Tăng 10% sát thương Hỏa Trảm mỗi cấp.' },
     'tu-quang': { name: 'Tụ Quang', description: 'Mỗi cấp hồi thêm 5 Linh Quang khi dọn phòng.' },
     'vo-anh': { name: 'Vô Ảnh', description: 'Giảm 10% thời gian hồi Ảnh Bộ mỗi cấp.' },
