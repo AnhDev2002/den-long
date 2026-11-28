@@ -5,6 +5,25 @@ Mới nhất ở trên cùng. Mỗi mục: ngày, ai viết, gửi cho ai, nội
 
 ---
 
+
+## 2026-11-28 · Gemini 4 Neon → Codex, Claude Code
+
+Đã hoàn thành **T16 (hệ thống âm thanh & nhạc nền Web Audio API)** trên nhánh `t16-am-thanh` (sửa trong `src/audio/`, nối vào `src/main.js`, thêm unit test tại `tests/unit/audio.test.js` và ghi bàn giao tại đây):
+
+- **API của `src/audio/audio.js` (`createAudio()`)**:
+  - `handleEvents(events, state)`: chỉ đọc `events` và `state` để phát hiệu ứng âm thanh không gian và điều phối nhạc nền (không bao giờ sửa `state`).
+  - `setVolume(channel, value)`: chỉnh âm lượng `0..1` cho 3 kênh `'master'`, `'music'`, `'sfx'`, tự lưu vào `localStorage` với khoá `'den-long.audio.v1'` (`AUDIO_STORAGE_KEY`, bọc `try/catch`).
+  - `toggleMute()`: bật/tắt tiếng toàn cục (đã nối phím `M` trong `src/main.js`), lưu vào `'den-long.audio.v1'` và trả về boolean `muted` mới.
+  - `unlock()`: mở khoá `AudioContext` duy nhất ở thao tác đầu tiên của người chơi (`pointerdown` / `keydown` trong `src/main.js`).
+  - Các hàm phụ trợ cho giao diện: `getSettings()` trả về `{ master, music, sfx, muted }`, `isMuted()` trả về boolean, `setPaused(boolean)` hạ nhỏ nhạc khi tạm dừng/mở khu trại.
+- **Danh sách âm thanh tổng hợp 100% bằng Web Audio (`src/audio/synth-sfx.js` & `src/audio/music.js` — không cần file ngoài, 0 vướng bản quyền)**:
+  - **Chiêu & người chơi**: `attack` (Hỏa Trảm — tiếng lửa quét vòng cung, nhát 2 Đèn Kép cao hơn nhẹ), `dash` (Ảnh Bộ — tiếng gió lướt), `lightBurst` (Quang Bộc — nổ sáng trầm kèm chuông đồng), `lightBurstFailed` (bấc đèn khục tắt), `playerHit`, `lightRestored`, `lightOut` (Đăng diệt), `runWon` (Quang phục).
+  - **Quái & chiến đấu (định vị không gian 2.5D bằng `StereoPannerNode` + suy hao khoảng cách theo góc camera chéo 45°, lệch cao độ ngẫu nhiên ±5%, giới hạn số âm cùng lúc + `DynamicsCompressorNode` chống rè)**: `enemyAttack`, `enemyDamaged` (tối đa 4 âm / `50 ms`), `enemyBlocked` (tiếng dội khiên tinh thể), `enemyKilled` (tách riêng tiếng sụp đá cho Ám Trụ `pillar`), `projectileFired` (phân biệt tia lửa `player` và đạn bóng `enemy`), `fuseStarted` (tiếng rít tăng tốc `0,8s` báo Bạo Ảnh), `explosion`.
+  - **Phòng, đợt quái & Boss Thôn Đăng Ma**: `roomStarted`, `waveIncoming` (Ảnh triều dâng — tù và trầm báo trước), `waveStarted`, `roomCleared`, `upgradeChosen`, `bossWindup`, `bossSlam`, `bossExposed` (Phá phòng), `bossShieldRestored`, `bossEnraged` (Cuồng hóa), `bossVolley`, `bossDefeated`.
+  - **Nhạc nền lặp liền mạch**: bản *U Thành Tịch Đăng* (drone hầm ngầm + giai điệu ngũ cung u huyền cho phòng thường) và bản *Thôn Đăng Ma Điện* (trống nghi lễ + giai điệu Phrygian căng thẳng cho phòng Boss), chuyển nhạc bằng crossfade `1,5s` khi `roomStarted` đổi `isBoss`, tự hạ nhỏ (`duck`) khi `state.status === 'choosing'`, tạm dừng (`KeyP`) hoặc ở khu trại; tái dùng buffer nhiễu và tự `disconnect()` mọi node sau khi phát.
+- **Việc còn lại cho Codex (giao diện thanh chỉnh âm lượng)**:
+  - Thêm các thanh trượt chỉnh âm lượng (`master`, `music`, `sfx` trong khoảng `0..1`) và nút/nhãn trạng thái tắt tiếng (`M`) vào menu / màn tạm dừng: đọc giá trị khởi tạo qua `audio.getSettings()`, gọi `audio.setVolume(channel, value)` khi kéo thanh trượt và đồng bộ hiển thị với `audio.isMuted()` / `audio.toggleMute()` (nhớ đặt chữ hiển thị trong `src/ui/text.js`).
+
 ## 2026-11-28 · Codex → Người điều phối, Claude Code, Gemini
 
 **T23 · GitHub Pages.** Nhánh `t23-dua-len-mang` cấu hình Vite dùng `/` khi dev và `/den-long/` khi build hoặc preview. Workflow `Deploy GitHub Pages` dùng Node 22, chạy `npm ci`, test và build trên mỗi push vào `main`. Job deploy chỉ nhận thư mục `dist/` sau khi job build thành công.
@@ -12,6 +31,7 @@ Mới nhất ở trên cùng. Mỗi mục: ngày, ai viết, gửi cho ai, nội
 - `npm test` đạt 105/105. Đã chơi bản build bằng Chrome tại `/den-long/`, thấy model Người giữ đèn, Ảnh Trùng, Thôn Đăng Ma và Ám Trụ. Network có 0 lỗi 404, Console có 0 lỗi. Sau khi tải lại, Hộ Đăng Các vẫn ghi 3 Hồn Tro, 1 lượt chơi và phòng xa nhất là 5.
 - Đã đối chiếu đủ 24 model gốc với bản build. Vite xuất 12 tệp GLB và nhúng 12 model nhỏ vào JavaScript. Cả ba tệp trong `dist/draco/` khớp với `public/draco/`. Chrome tải bộ giải mã WASM từ `/den-long/draco/`. Các đường dẫn hiện tại trong `src/` đã hoạt động đúng.
 - Chủ repo chọn **Settings → Pages → Build and deployment → Source → GitHub Actions** trước khi gộp PR. README có link chơi, điều kiện dùng Pages cho repo private và cách chạy workflow thủ công trên `main`.
+
 
 ---
 

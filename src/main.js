@@ -14,6 +14,7 @@ import { createGame, stepGame, chooseUpgrade, jumpToRoom } from './core/game.js'
 import { damageLight } from './systems/light/light.js';
 import { availableUpgrades, rollChoices } from './upgrades/upgrades.js';
 import { createRenderer } from './render/renderer.js';
+import { createAudio } from './audio/audio.js';
 import { showUpgradePicker } from './ui/upgrade-picker.js';
 import { createGameUI } from './ui/game-ui.js';
 import { showImeNotice } from './ui/ime-notice.js';
@@ -35,6 +36,7 @@ let save = readSave(metaData.upgrades);
 let runId;
 
 const renderer = createRenderer(canvas, state);
+const audio = createAudio();
 const input = createInput(canvas, {
   getAimPoint: (ndc) => renderer.groundPointFromNdc(ndc),
   onImeDetected: showImeNotice,
@@ -54,6 +56,7 @@ function handleEvents(events) {
     updateSave(finishRun(save, runId, state));
   }
   renderer.handleEvents(events);
+  audio.handleEvents(events, state);
   for (const e of events) {
     if (e.type === 'roomCleared') openPicker();
   }
@@ -69,6 +72,7 @@ function updateSave(next) {
 
 function openCamp() {
   session = 'camp';
+  audio.setPaused(true);
   camp.open(save);
   ui.showScreen('camp');
 }
@@ -92,6 +96,7 @@ function openPicker() {
 
 function resume() {
   session = 'active';
+  audio.setPaused(false);
   input.clearEdges();
   ui.play();
 }
@@ -102,6 +107,7 @@ function restart() {
   runId = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
   state = createGame(applyMeta(data, save, Math.random()));
   session = 'active';
+  audio.setPaused(false);
   input.clearEdges();
   ui.newRun(data.upgrades.find(card => card.id === state.data.startingCard));
 }
@@ -122,11 +128,18 @@ const loop = createLoop({
   },
 });
 
+window.addEventListener('pointerdown', () => audio.unlock(), { capture: true, passive: true });
+
 window.addEventListener('keydown', (e) => {
   if (e.altKey || e.ctrlKey || e.metaKey) return;
+  audio.unlock();
   if (e.code === 'F3') {
     e.preventDefault();
     if (!e.repeat) ui.toggleStats();
+    return;
+  }
+  if (e.code === 'KeyM') {
+    if (!e.repeat) audio.toggleMute();
     return;
   }
   if (e.repeat || session === 'menu' || session === 'camp') return;
@@ -134,6 +147,7 @@ window.addEventListener('keydown', (e) => {
     if (session === 'paused') resume();
     else {
       session = 'paused';
+      audio.setPaused(true);
       ui.showScreen('paused', state);
     }
     return;
