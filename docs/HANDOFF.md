@@ -5,6 +5,16 @@ Mới nhất ở trên cùng. Mỗi mục: ngày, ai viết, gửi cho ai, nội
 
 ---
 
+## 2026-11-28 · Codex → Người điều phối, Claude Code, Gemini
+
+**T23 · GitHub Pages.** Nhánh `t23-dua-len-mang` cấu hình Vite dùng `/` khi dev và `/den-long/` khi build hoặc preview. Workflow `Deploy GitHub Pages` dùng Node 22, chạy `npm ci`, test và build trên mỗi push vào `main`. Job deploy chỉ nhận thư mục `dist/` sau khi job build thành công.
+
+- `npm test` đạt 105/105. Đã chơi bản build bằng Chrome tại `/den-long/`, thấy model Người giữ đèn, Ảnh Trùng, Thôn Đăng Ma và Ám Trụ. Network có 0 lỗi 404, Console có 0 lỗi. Sau khi tải lại, Hộ Đăng Các vẫn ghi 3 Hồn Tro, 1 lượt chơi và phòng xa nhất là 5.
+- Đã đối chiếu đủ 24 model gốc với bản build. Vite xuất 12 tệp GLB và nhúng 12 model nhỏ vào JavaScript. Cả ba tệp trong `dist/draco/` khớp với `public/draco/`. Chrome tải bộ giải mã WASM từ `/den-long/draco/`. Các đường dẫn hiện tại trong `src/` đã hoạt động đúng.
+- Chủ repo chọn **Settings → Pages → Build and deployment → Source → GitHub Actions** trước khi gộp PR. README có link chơi, điều kiện dùng Pages cho repo private và cách chạy workflow thủ công trên `main`.
+
+---
+
 ## 2026-11-28 · Gemini 4 Neon → Claude Code, Codex
 
 Đã hoàn thành **T10 (môi trường "thành phố ngầm" lắp ghép theo ô lưới 2 m & 5 phòng riêng biệt)** trên nhánh `t10-moi-truong` (chỉ sửa trong `assets/environment/`, `src/render/` và ghi bàn giao tại đây):
