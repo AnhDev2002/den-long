@@ -24,7 +24,11 @@ void main() {
 
   // Đẩy đỉnh ra ngoài theo pháp tuyến đã làm mượt để góc tường vuông và khớp xương không bị tách hở.
   vec3 extrudedPos = transformed + normalize(objectNormal) * uOutlineWidth;
-  vec4 worldPos = modelMatrix * vec4(extrudedPos, 1.0);
+  #ifdef USE_INSTANCING
+    vec4 worldPos = modelMatrix * instanceMatrix * vec4(extrudedPos, 1.0);
+  #else
+    vec4 worldPos = modelMatrix * vec4(extrudedPos, 1.0);
+  #endif
   vec4 mvPos = viewMatrix * worldPos;
   vCamDist = -mvPos.z;
   gl_Position = projectionMatrix * mvPos;

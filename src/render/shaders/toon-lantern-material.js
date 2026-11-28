@@ -22,9 +22,14 @@ const SHARED_KEYS = [
 ];
 
 const VERTEX_SHADER = /* glsl */ `
+#ifdef USE_PART_COLOR
+attribute vec3 aPartColor;
+#endif
+
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
 varying float vCamDist;
+varying vec3 vColorMul;
 
 #include <skinning_pars_vertex>
 
@@ -36,7 +41,25 @@ void main() {
   vec3 transformed = vec3(position);
   #include <skinning_vertex>
 
-  vec4 worldPos = modelMatrix * vec4(transformed, 1.0);
+  vec3 colorMul = vec3(1.0);
+  #ifdef USE_PART_COLOR
+    colorMul *= aPartColor;
+  #endif
+  #ifdef USE_INSTANCING_COLOR
+    colorMul *= instanceColor;
+  #endif
+  vColorMul = colorMul;
+
+  #ifdef USE_INSTANCING
+    mat3 im = mat3(instanceMatrix);
+    objectNormal /= max(vec3(1e-6), vec3(dot(im[0], im[0]), dot(im[1], im[1]), dot(im[2], im[2])));
+    objectNormal = im * objectNormal;
+    vec4 localPos = instanceMatrix * vec4(transformed, 1.0);
+  #else
+    vec4 localPos = vec4(transformed, 1.0);
+  #endif
+
+  vec4 worldPos = modelMatrix * localPos;
   vWorldPos = worldPos.xyz;
   vWorldNormal = normalize(mat3(modelMatrix) * objectNormal);
 
@@ -73,12 +96,30 @@ uniform float uTileSize;
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
 varying float vCamDist;
+varying vec3 vColorMul;
 
 // Hàm băm nhẹ tạo sắc độ biến thiên tinh tế giữa các viên đá ngầm.
 float hash21(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
   p += dot(p, p + 45.32);
   return fract(p.x * p.y);
+}
+
+// Đổ bóng tiếp xúc sát mép biên phòng và hạt đá tự nhiên cho sàn lắp ghép 3D (floorMesh).
+vec3 applyFloorMeshDetail(vec3 baseColor, vec3 worldPos) {
+  vec2 tileId = floor(worldPos.xz / max(0.5, uTileSize));
+  float grain = (hash21(floor(worldPos.xz * 3.0)) - 0.5) * 0.06;
+  float tileVar = (hash21(tileId) - 0.5) * 0.08;
+
+  float distToWall = min(
+    min(worldPos.x - uArenaBounds.x, uArenaBounds.y - worldPos.x),
+    min(worldPos.z - uArenaBounds.z, uArenaBounds.w - worldPos.z)
+  );
+  // Tối nhẹ sát biên vùng chơi để phân tách rõ sàn đấu với tường/kè bao quanh.
+  float borderBand = 1.0 - smoothstep(0.0, 0.75, abs(distToWall));
+  float wallAo = mix(1.0, 0.72, borderBand * 0.85);
+
+  return baseColor * (1.0 + tileVar + grain) * wallAo;
 }
 
 // Hoạ tiết sàn gạch đá theo ô lưới tileSize (2m) + tối chân tường.
@@ -138,11 +179,13 @@ void main() {
   vec3 N = normalize(vWorldNormal);
   vec3 V = normalize(cameraPosition - vWorldPos);
 
-  vec3 baseColor = uColor;
+  vec3 baseColor = uColor * vColorMul;
   if (uSurfaceMode > 0.5 && uSurfaceMode < 1.5) {
     baseColor = applyFloorDetail(baseColor, vWorldPos);
-  } else if (uSurfaceMode >= 1.5) {
+  } else if (uSurfaceMode >= 1.5 && uSurfaceMode < 2.5) {
     baseColor = applyWallDetail(baseColor, vWorldPos, N);
+  } else if (uSurfaceMode >= 2.5) {
+    baseColor = applyFloorMeshDetail(baseColor, vWorldPos);
   }
 
   // Khoảng cách ngang XZ tới tâm đèn lồng: đảm bảo bán kính trên sàn đúng bằng state.lightRadius (mét).
@@ -229,10 +272,12 @@ void main() {
  * @param {ReturnType<import('./lantern-uniforms.js').createLanternUniforms>} sharedUniforms
  */
 export function createToonLanternMaterial(options, sharedUniforms) {
-  const modeMap = { default: 0, floor: 1, wall: 2 };
+  const modeMap = { default: 0, floor: 1, wall: 2, floorMesh: 3 };
   const surfaceMode = modeMap[options.surfaceMode ?? 'default'] ?? 0;
+  const defines = options.usePartColor ? { USE_PART_COLOR: '' } : {};
 
   const material = new THREE.ShaderMaterial({
+    defines,
     vertexShader: VERTEX_SHADER,
     fragmentShader: FRAGMENT_SHADER,
     uniforms: {
