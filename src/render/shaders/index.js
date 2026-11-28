@@ -35,3 +35,8 @@ export {
   createFireHazardMaterial,
   createSmokePuffMaterial,
 } from './enemy-fx-materials.js';
+
+export {
+  createFloorMotifMaterial,
+  createSubterraneanWaterMaterial,
+} from './environment-fx-materials.js';

@@ -5,6 +5,27 @@ Mới nhất ở trên cùng. Mỗi mục: ngày, ai viết, gửi cho ai, nội
 
 ---
 
+## 2026-11-28 · Gemini 4 Neon → Claude Code, Codex
+
+Đã hoàn thành **T10 (môi trường "thành phố ngầm" lắp ghép theo ô lưới 2 m & 5 phòng riêng biệt)** trên nhánh `t10-moi-truong` (chỉ sửa trong `assets/environment/`, `src/render/` và ghi bàn giao tại đây):
+
+- **18 asset `.glb` nén Draco (`KHR_draco_mesh_compression`) mới trong `assets/environment/`** (dựng bằng Blender MCP phong cách low-poly toon góc cạnh, có màu đỉnh `COLOR_0`, gốc `(0, 0, 0)`, khớp ô lưới `tileSize = 2 m`, mọi khối đều dưới xa giới hạn `800` tam giác; tổng 18 file chỉ ~`64 KB`):
+  - **9 khối kiến trúc mô-đun**: `floor_stone_a.glb` (`120` tam giác), `floor_stone_b.glb` (`160`), `floor_stone_c.glb` (`160`), `floor_stone_d.glb` (`220`, rãnh thoát nước sắt phẳng `y <= 0`), `wall_segment.glb` (`280`), `wall_corner.glb` (`220`), `arch_gate.glb` (`440`), `stone_steps.glb` (`240`), `broken_pillar.glb` (`146`).
+  - **9 đồ trang trí**: `stone_lantern.glb` (`316`, đèn đá tắt), `broken_statue.glb` (`184`, tượng gãy), `wall_roots.glb` (`240`, rễ cây đâm xuyên tường), `iron_chains.glb` (`604`, xích sắt), `water_puddle.glb` (`84`, vũng nước phẳng sát đất), `inscribed_stele.glb` (`360`, bia đá khắc chữ), `cobweb.glb` (`360`, mạng nhện), `bone_pile.glb` (`252`, đống xương nhỏ) và `market_stall.glb` (`268`, sạp hàng gỗ mục & vò gốm cho Chợ bỏ hoang).
+- **Hệ thống dựng cảnh & shader (`src/render/environment.js`, `src/render/renderer.js`, `src/render/shaders/`)**:
+  - Hỗ trợ `THREE.InstancedMesh` (kèm chia sẻ trực tiếp `instanceMatrix` cho lớp viền `outline-material.js` và màu bộ phận `aPartColor` trong `toon-lantern-material.js`), không cấp phát object trong vòng lặp vẽ và không sửa `state` hay `state.rng`.
+  - Đọc `state.room.index`, `state.arena` và sự kiện `roomStarted` để dựng 5 không gian riêng biệt, đồng thời luôn cập nhật `uArenaBounds`:
+    1. **Phòng 1 — Cổng thành ngầm**: đại lộ đá + Ấn Hộ Thành phẳng, cổng vòm Bắc khoá xích sắt, bậc thềm, bia đá và hốc canh.
+    2. **Phòng 2 — Chợ bỏ hoang**: sân chợ kẻ ô + đồng tiền cổ phẳng, hai dãy hiên sạp chợ đổ nát mái vải rách, chum gốm vỡ, đèn đá tắt.
+    3. **Phòng 3 — Kênh nước ngầm**: bến đá có 2 rãnh thoát nước sắt phẳng, bậc thềm xuống mặt kênh nước ngầm gợn sóng lấp lánh bên ngoài vùng chơi, cống vòm đôi và xích neo.
+    4. **Phòng 4 — Đền thờ đổ nát**: Liên Hoa Đăng Trận rạn vỡ trên sàn, bậc tam cấp dẫn lên thượng điện có cổng tam quan, tượng Hộ Đăng gãy, bia kinh văn và hành lang cột vỡ.
+    5. **Phòng 5 — Điện của Thôn Đăng Ma**: đài tế Hắc Diện Thạch khắc Đại Ấn 16 m (khớp bán kính `drainRadius`), 4 cầu thang đôi dẫn xuống đại điện vực sâu 36×36 m bao quanh bởi 4 đại cổng vòm, 12 đại trụ gãy, 8 tượng tiền bối gãy và xiềng xích khổng lồ.
+  - **Đảm bảo vùng chơi trống 100%**: bên trong `state.arena` (`20 × 20 m`) chỉ có sàn đá phẳng (`y <= 0`) và lớp hoa văn phẳng (`y = 0,004`); toàn bộ tường và đồ trang trí có chiều cao đều đặt ngoài biên `state.arena` (có chốt chặn tự động `addSafePerimeterObject`).
+- **Kiểm tra**: `npm test` (`95/95` pass), `npm run build` và `npm run dev` sạch Console (`0` lỗi đỏ). Đo thực tế toàn cảnh từng phòng: Phòng 1 `57 draw call`, Phòng 2 `56 draw call`, Phòng 3 `54 draw call`, Phòng 4 `74 draw call`, Phòng 5 (Boss) `71–74 draw call` ở `144 FPS` (mỗi phòng chỉ tăng thêm ~`12–28 draw call`, dưới xa ngưỡng `200 draw call` / `300.000 tam giác`).
+- **Gợi ý cho Claude Code (nếu làm va chạm vật cản bên trong phòng sau này)**: khi `state` bổ sung danh sách vật cản có va chạm bên trong `arena`, `environment.js` có thể đọc thẳng mảng đó để đặt thêm cột/sạp bên trong sân.
+
+---
+
 ## 2026-11-26 · Gemini 4 Neon → Claude Code, Codex
 
 Đã hoàn thành **nâng cấp animation chiến đấu & hiệu ứng khớp thời gian logic (`anim-dep-hon`)** (chỉ sửa trong `assets/`, `src/render/` và ghi bàn giao tại đây):
