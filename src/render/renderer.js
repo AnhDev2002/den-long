@@ -7,6 +7,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { CAMERA_OFFSET } from '../core/constants.js';
 import { createEnemyRenderer } from './enemies.js';
+import { createEnvironmentRenderer } from './environment.js';
 import {
   PALETTE,
   createLanternUniforms,
@@ -76,12 +77,12 @@ export function createRenderer(canvas, initialState) {
   const sharedUniforms = createLanternUniforms(initialState.arena, tileSize);
   sharedUniforms.uLightRadius.value = initialState.lightRadius;
 
-  // Vật liệu viền outline đen mảnh cho nhân vật, khung sắt đèn lồng và tường đá.
+  // Vật liệu viền outline đen mảnh cho nhân vật và khung sắt đèn lồng.
   const charOutlineMat = createOutlineMaterial({ width: 0.022, color: PALETTE.outline }, sharedUniforms);
   const cageOutlineMat = createOutlineMaterial({ width: 0.012, color: PALETTE.outline }, sharedUniforms);
-  const wallOutlineMat = createOutlineMaterial({ width: 0.032, color: PALETTE.outline }, sharedUniforms);
 
-  const arenaRig = buildArena(scene, initialState.arena, sharedUniforms, wallOutlineMat);
+  // Hệ thống dựng 5 phòng môi trường thành phố ngầm bằng InstancedMesh (T10).
+  const environmentRenderer = createEnvironmentRenderer(scene, initialState, sharedUniforms, getGltfLoader());
 
   // Trạng thái rung camera nhẹ (dùng cho Thôn Đăng Ma đập đất, Bạo Ảnh nổ, Bùng sáng).
   const camShake = { timer: 0, duration: 0.3, amp: 0 };
@@ -212,6 +213,7 @@ export function createRenderer(canvas, initialState) {
         playerRig.ghostEmitTimer = 0;
       }
     }
+    environmentRenderer.handleEvents(events);
     enemyRenderer.handleEvents(events, slashAnim.direction);
   }
 
@@ -283,7 +285,7 @@ export function createRenderer(canvas, initialState) {
     sharedUniforms.uLightRadius.value = smoothedRadius * flickerOut.radiusFactor;
     sharedUniforms.uFlicker.value = flickerOut.intensity;
     applyFlameColor(sharedUniforms.uLightColor.value, flickerOut.warmth);
-    syncArenaBounds(arenaRig, state.arena, sharedUniforms);
+    environmentRenderer.update(state);
 
     // Cập nhật quái, Boss, đạn, ô lửa, khói tan biến và hiệu ứng sau khi uLightPos đã cập nhật.
     enemyRenderer.update(state, alpha, frameDt, elapsedTime);
@@ -765,96 +767,3 @@ function updatePlayerAnimation(rig, state, frameDt, worldX, worldZ) {
   rig.mixer.update(frameDt);
 }
 
-/** Sàn đá ngầm và tường bao với toon shading 3 bậc + viền outline mảnh, hỗ trợ đổi kích thước theo phòng. */
-function buildArena(scene, arena, sharedUniforms, wallOutlineMat) {
-  const floorMat = createToonLanternMaterial(
-    {
-      color: PALETTE.floor,
-      surfaceMode: 'floor',
-      lightHeightBias: 0.65,
-      rimStrength: 0.08,
-      ambientOutside: 0.012,
-    },
-    sharedUniforms,
-  );
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), floorMat);
-  floor.rotation.x = -Math.PI / 2;
-  scene.add(floor);
-
-  const wallMat = createToonLanternMaterial(
-    {
-      color: PALETTE.wall,
-      surfaceMode: 'wall',
-      lightHeightBias: 0.55,
-      rimStrength: 0.35,
-      ambientOutside: 0.018,
-    },
-    sharedUniforms,
-  );
-
-  const rig = {
-    scene,
-    floor,
-    wallMat,
-    wallOutlineMat,
-    wallMeshes: [],
-    minX: NaN,
-    maxX: NaN,
-    minZ: NaN,
-    maxZ: NaN,
-  };
-  syncArenaBounds(rig, arena, sharedUniforms);
-  return rig;
-}
-
-/** Đồng bộ uArenaBounds và khung sàn/tường khi chuyển sang phòng có kích thước mới (không tạo object mỗi khung hình). */
-function syncArenaBounds(rig, arena, sharedUniforms) {
-  if (
-    rig.minX === arena.minX &&
-    rig.maxX === arena.maxX &&
-    rig.minZ === arena.minZ &&
-    rig.maxZ === arena.maxZ
-  ) {
-    return;
-  }
-  rig.minX = arena.minX;
-  rig.maxX = arena.maxX;
-  rig.minZ = arena.minZ;
-  rig.maxZ = arena.maxZ;
-
-  sharedUniforms.uArenaBounds.value.set(arena.minX, arena.maxX, arena.minZ, arena.maxZ);
-
-  const w = arena.maxX - arena.minX;
-  const d = arena.maxZ - arena.minZ;
-  const cx = (arena.minX + arena.maxX) * 0.5;
-  const cz = (arena.minZ + arena.maxZ) * 0.5;
-
-  rig.floor.scale.set(w, d, 1);
-  rig.floor.position.set(cx, 0, cz);
-
-  for (let i = 0; i < rig.wallMeshes.length; i++) {
-    const oldWall = rig.wallMeshes[i];
-    rig.scene.remove(oldWall);
-    oldWall.traverse((n) => {
-      if (n.isMesh && n.geometry) n.geometry.dispose();
-    });
-  }
-  rig.wallMeshes.length = 0;
-
-  const h = 1.25;
-  const t = 0.55;
-  const specs = [
-    [w + t * 2, t, cx, arena.minZ - t * 0.5],
-    [w + t * 2, t, cx, arena.maxZ + t * 0.5],
-    [t, d, arena.minX - t * 0.5, cz],
-    [t, d, arena.maxX + t * 0.5, cz],
-  ];
-  for (let i = 0; i < specs.length; i++) {
-    const [sx, sz, px, pz] = specs[i];
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(sx, h, sz), rig.wallMat);
-    wall.position.set(px, h * 0.5, pz);
-    attachOutline(wall, rig.wallOutlineMat);
-    rig.scene.add(wall);
-    rig.wallMeshes.push(wall);
-  }
-}
