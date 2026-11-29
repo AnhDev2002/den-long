@@ -169,8 +169,12 @@ export function stepGame(state, input, dt) {
 export function chooseUpgrade(state, upgrade) {
   if (state.status !== 'choosing') return;
   state.data = applyUpgrade(state.data, upgrade);
-  // Lồng Đèn Dày tăng giới hạn ánh sáng: nâng cả max hiện hành, giữ nguyên lượng đang có.
+  // Hậu Đăng tăng giới hạn ánh sáng: cộng phần tăng vào cả lượng đang có.
+  // Bán kính vùng sáng tính theo value / max, nên chỉ tăng max sẽ làm vùng sáng co lại.
+  const gained = state.data.light.max - state.light.max;
   state.light.max = state.data.light.max;
+  if (gained > 0) restoreLight(state.light, gained);
+  state.lightRadius = lightRadius(state.light, state.data.light);
   state.player.radius = state.data.player.radius;
   state.status = 'playing';
   state.pendingEvents.push(

@@ -26,8 +26,11 @@
   {
     "id": "long-den-day",
     "name": "Hậu Đăng",
-    "description": "Linh Quang tối đa tăng thêm 25.",
-    "effects": [{ "stat": "light.max", "op": "add", "value": 25 }]
+    "description": "Linh Quang tối đa tăng thêm 25 và hồi ngay 25 Linh Quang.",
+    "effects": [
+      { "stat": "light.max", "op": "add", "value": 25 },
+      { "stat": "light.start", "op": "add", "value": 25 }
+    ]
   },
   {
     "id": "bung-sang-rong",
@@ -38,8 +41,8 @@
   {
     "id": "hut-sang",
     "name": "Hấp Quang",
-    "description": "Mỗi yêu vật bị diệt hồi thêm 3 Linh Quang.",
-    "effects": [{ "stat": "light.restorePerKill", "op": "add", "value": 3 }]
+    "description": "Cứ 2 yêu vật bị diệt hồi thêm 1 Linh Quang.",
+    "effects": [{ "stat": "light.restorePerKill", "op": "add", "value": 0.5 }]
   },
   {
     "id": "ngon-lua-xuyen",

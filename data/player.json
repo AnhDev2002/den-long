@@ -24,7 +24,7 @@
     },
     "doubleStrike": {
       "delay": 0.12,
-      "damageMultiplier": 0.6
+      "damageMultiplier": 0.35
     },
     "fireTrail": {
       "interval": 0.05,
