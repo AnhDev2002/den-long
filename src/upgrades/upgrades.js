@@ -1,6 +1,7 @@
 /**
  * @typedef {{stat: string, op: 'add'|'mul', value: number}} Effect
- * @typedef {{id: string, name: string, description: string, effects?: Effect[], special?: string}} Upgrade
+ * @typedef {{id: string, effects?: Effect[], special?: string}} Upgrade
+ * Tên và mô tả hiển thị nằm ở TEXT.upgrades[id] trong src/ui/text.js.
  */
 
 /**

@@ -8,30 +8,33 @@ Bạn là người giữ đèn cuối cùng, đi xuống một thành phố ng�
 
 **Ánh sáng vừa là máu vừa là vũ khí.** Bị đánh thì vùng sáng quanh đèn thu nhỏ lại. Dùng chiêu bùng sáng cũng tốn ánh sáng. Hết sáng là thua. Người chơi luôn phải chọn: tiêu ánh sáng để đánh mạnh, hay giữ lại để sống.
 
-## Tên gọi (bộ "Huyền bí Hán Việt")
+## Tên gọi (bộ "Dễ đọc")
 
-Tên hiển thị nằm ở `src/ui/text.js`. Code vẫn dùng mã tiếng Anh ở cột cuối.
+Tên hiển thị nằm cả ở `src/ui/text.js`, gồm tên thẻ nâng cấp và mô tả. Đổi tên chỉ cần sửa file đó. Riêng tên quái phải sửa thêm trường `name` trong `data/enemies.json` (có test kiểm tra hai chỗ khớp nhau). Code vẫn dùng mã tiếng Anh ở cột cuối.
+Cột "Hán Việt (cũ)" giữ bộ tên trước đây để đổi lại khi cần.
 
-| Nhóm | Tên trong game | Nghĩa | Mã trong code |
+| Nhóm | Tên trong game | Hán Việt (cũ) | Mã trong code |
 | --- | --- | --- | --- |
-| Chiêu | Hỏa Trảm | Chém thường | `attack` |
-| Chiêu | Quang Bộc | Bùng sáng | `burst` |
-| Chiêu | Ảnh Bộ | Lướt | `dash` |
-| Quái | Ảnh Trùng | Cận chiến | `crawler` |
-| Quái | Độc Ảnh | Bắn từ xa | `spitter` |
-| Quái | Bạo Ảnh | Tự nổ | `bomber` |
-| Boss | Thôn Đăng Ma | Boss phòng cuối | `boss` |
-| Vật | Ám Trụ | Cột che chắn boss | `pillar` |
-| Tài nguyên | Linh Quang | Ánh sáng, cũng là máu | `light` |
-| Tài nguyên | Hồn Tro | Tiền rơi từ quái | `ash` |
-| Tài nguyên | Đăng Tâm | Thẻ nâng cấp sau mỗi phòng | `upgrade` |
-| Trạng thái | Ám trụ hộ thể | Boss còn cột che chắn | `shielded` |
-| Trạng thái | Phá phòng | Boss lộ điểm yếu | `exposed` |
-| Trạng thái | Cuồng hóa | Boss dưới nửa máu | `enraged` |
-| Màn | Đăng diệt / Quang phục | Thua / thắng | `lost` / `won` |
-| Thông báo | Ảnh triều dâng | Sắp có đợt quái mới | `waveIncoming` |
-
-Tài liệu này dùng tên mô tả (Bóng Bò, bùng sáng...) ở các phần dưới cho dễ hiểu.
+| Chiêu | Chém lửa | Hỏa Trảm | `attack` |
+| Chiêu | Bùng sáng | Quang Bộc | `burst` |
+| Chiêu | Lướt | Ảnh Bộ | `dash` |
+| Quái | Bóng Bò | Ảnh Trùng | `crawler` |
+| Quái | Bóng Phun | Độc Ảnh | `spitter` |
+| Quái | Bóng Nổ | Bạo Ảnh | `bomber` |
+| Boss | Người Nuốt Đèn | Thôn Đăng Ma | `boss` |
+| Vật | Cột Bóng Tối | Ám Trụ | `pillar` |
+| Tài nguyên | Ánh sáng | Linh Quang | `light` |
+| Tài nguyên | Tro | Hồn Tro | `ash` |
+| Tài nguyên | Thẻ nâng cấp | Đăng Tâm | `upgrade` |
+| Trạng thái | Được cột che chắn | Ám trụ hộ thể | `shielded` |
+| Trạng thái | Lộ điểm yếu | Phá phòng | `exposed` |
+| Trạng thái | Nổi giận | Cuồng hóa | `enraged` |
+| Màn | Đèn đã tắt / Chiến thắng | Đăng diệt / Quang phục | `lost` / `won` |
+| Thông báo | Quái sắp tới | Ảnh triều dâng | `waveIncoming` |
+| Khu trại | Trại | Hộ Đăng Các | `camp` |
+| Thẻ | Lửa mạnh, Chém xa, Chân nhẹ, Lướt nhanh, Lồng đèn dày | Liệt Hỏa, Trường Tâm, Khinh Thân, Tật Ảnh, Hậu Đăng | `lua-manh`, `bac-dai`, `chan-nhe`, `luot-nhanh`, `long-den-day` |
+| Thẻ | Bùng sáng rộng, Hút sáng, Lửa xuyên, Chém đôi, Lướt cháy | Quảng Bộc, Hấp Quang, Xuyên Hỏa, Song Trảm, Hỏa Ảnh | `bung-sang-rong`, `hut-sang`, `ngon-lua-xuyen`, `den-kep`, `luot-chay` |
+| Nâng cấp trại | Thêm ánh sáng, Tăng sát thương, Hồi sáng khi dọn phòng, Giảm hồi lướt, Thẻ khởi đầu | Quang Hải, Viêm Phong, Tụ Quang, Vô Ảnh, Khai Tâm | `quang-hai`, `viem-phong`, `tu-quang`, `vo-anh`, `khai-tam` |
 
 ## Vòng chơi
 

@@ -41,9 +41,10 @@ export function showUpgradePicker(choices, onChoose) {
     const key = document.createElement('kbd');
     key.textContent = shortcut;
     const name = document.createElement('strong');
-    name.textContent = upgrade.name;
+    const copy = TEXT.upgrades[upgrade.id];
+    name.textContent = copy.name;
     const description = document.createElement('span');
-    description.textContent = upgrade.description;
+    description.textContent = copy.description;
     button.append(key, name, description);
     button.addEventListener('click', (event) => {
       // Click sinh từ bàn phím có detail bằng 0.
