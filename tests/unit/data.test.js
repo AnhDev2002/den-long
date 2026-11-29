@@ -27,6 +27,18 @@ test('ánh sáng hợp lệ', () => {
   assert.ok(l.burstCost < l.start, 'bùng sáng tốn nhiều hơn lượng sáng ban đầu');
 });
 
+test('chuỗi Chém lửa: mỗi đòn đủ chỉ số, chỉ đòn cuối là finisher', () => {
+  const a = data.player.attack;
+  assert.ok(a.combo.length >= 2);
+  for (const c of a.combo) {
+    for (const v of [c.damageScale, c.rangeScale, c.arcDegrees, c.cooldown, c.knockbackScale]) assert.ok(isPositive(v));
+    assert.ok(a.duration <= c.cooldown, 'vệt chém dài hơn thời gian hồi đòn');
+  }
+  assert.deepEqual(a.combo.map((c) => Boolean(c.finisher)), a.combo.map((_, i) => i === a.combo.length - 1));
+  assert.ok(a.finisherWindup < a.combo.at(-1).cooldown, 'gồng đòn cuối lâu hơn thời gian hồi của nó');
+  assert.ok(isPositive(a.comboResetTime) && isPositive(a.finisherHitStop));
+});
+
 test('đủ 3 loại quái và 1 boss, mỗi con có tên và máu', () => {
   for (const id of ['crawler', 'spitter', 'bomber', 'boss']) {
     const e = data.enemies[id];

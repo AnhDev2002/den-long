@@ -17,7 +17,9 @@ export function createPlayer(cfg, spawn = { x: 0, z: 0 }) {
     moving: false,
     invulnerable: 0,
     dash: { time: 0, cooldown: 0, dir: { x: 0, z: 1 } },
-    attack: { time: 0, cooldown: 0 },
+    // combo: 0 = chưa vào chuỗi, 1..n = đòn vừa vung. windup > 0: đang gồng đòn cuối.
+    // idle: thời gian không đánh, quá comboResetTime thì chuỗi về 0.
+    attack: { time: 0, cooldown: 0, combo: 0, windup: 0, idle: 0 },
   };
 }
 
@@ -57,8 +59,14 @@ export function updatePlayer(p, input, dt, cfg, arena) {
     p.facing = facingFromVector(move);
   }
 
-  // Bắt đầu lướt.
+  // Bắt đầu lướt. Lướt khi đang gồng đòn cuối thì huỷ đòn cuối nhưng giữ nguyên chuỗi.
   if (input.dash && p.dash.cooldown <= 0 && p.dash.time <= EPSILON) {
+    if (p.attack.windup > 0) {
+      p.attack.windup = 0;
+      p.attack.cooldown = 0;
+      p.attack.combo -= 1; // đòn cuối chưa chém: lần đánh sau gồng lại đòn cuối
+      p.attack.idle = 0;
+    }
     const dir = p.moving ? { x: move.x, z: move.z } : facingVector(p.facing);
     p.dash.dir = dir;
     p.dash.time = cfg.dash.duration;
@@ -66,9 +74,10 @@ export function updatePlayer(p, input, dt, cfg, arena) {
     events.push({ type: 'dash', pos: { ...p.pos }, dir: { ...dir } });
   }
 
-  // Di chuyển.
+  // Di chuyển. Đang gồng đòn cuối thì đứng yên.
   const dashing = p.dash.time > EPSILON;
-  const speed = dashing ? cfg.dash.speed : cfg.moveSpeed;
+  const rooted = !dashing && p.attack.windup > 0;
+  const speed = dashing ? cfg.dash.speed : rooted ? 0 : cfg.moveSpeed;
   const dir = dashing ? p.dash.dir : move;
   p.pos.x += dir.x * speed * dt;
   p.pos.z += dir.z * speed * dt;
@@ -79,22 +88,74 @@ export function updatePlayer(p, input, dt, cfg, arena) {
     if (p.dash.time <= EPSILON) p.dash.time = 0;
   }
 
-  // Đánh: giữ chuột trái để đánh liên tục theo nhịp cooldown. Không đánh khi đang lướt.
-  if (input.attack && p.attack.cooldown <= 0 && !dashing) {
-    p.attack.time = cfg.attack.duration;
-    p.attack.cooldown = cfg.attack.cooldown;
-    events.push({
-      type: 'attack',
-      origin: { ...p.pos },
-      facing: p.facing,
-      range: cfg.attack.range,
-      arcDegrees: cfg.attack.arcDegrees,
-      damage: cfg.attack.damage,
-    });
-  } else {
-    p.attack.time -= dt;
-    if (p.attack.time <= EPSILON) p.attack.time = 0;
-  }
+  updateAttack(p, input, dt, cfg.attack, dashing, events);
 
   return events;
+}
+
+/**
+ * Tạo sự kiện 'attack' cho đòn thứ step (1..n) của chuỗi, theo hướng đang nhìn.
+ * @param {object} p Người chơi.
+ * @param {object} atk Nội dung data/player.json > attack.
+ * @param {number} step
+ */
+function comboAttack(p, atk, step) {
+  const c = atk.combo[step - 1];
+  return {
+    type: 'attack',
+    origin: { ...p.pos },
+    facing: p.facing,
+    range: atk.range * c.rangeScale,
+    arcDegrees: c.arcDegrees,
+    damage: atk.damage * c.damageScale,
+    knockback: atk.knockback * c.knockbackScale,
+    comboStep: step,
+    finisher: Boolean(c.finisher),
+  };
+}
+
+/**
+ * Chuỗi Chém lửa: giữ chuột trái thì đánh lần lượt các đòn trong atk.combo.
+ * Đòn cuối (finisher) gồng finisherWindup giây rồi mới chém. Ngưng đánh quá comboResetTime thì về đòn 1.
+ * Lướt không làm mất chuỗi (thời gian lướt không tính vào idle).
+ */
+function updateAttack(p, input, dt, atk, dashing, events) {
+  const a = p.attack;
+
+  // Đang gồng đòn cuối: hết giờ gồng thì chém, kể cả khi đã nhả chuột.
+  if (a.windup > 0) {
+    a.windup -= dt;
+    if (a.windup <= EPSILON) {
+      a.windup = 0;
+      a.time = atk.duration;
+      events.push(comboAttack(p, atk, a.combo));
+    }
+    return;
+  }
+
+  // So với EPSILON: cộng dồn 1/60 có sai số, tránh trễ một khung hình mỗi đòn.
+  if (input.attack && a.cooldown <= EPSILON && !dashing) {
+    const step = (a.combo % atk.combo.length) + 1;
+    a.combo = step;
+    a.idle = 0;
+    a.cooldown = atk.combo[step - 1].cooldown;
+    if (atk.combo[step - 1].finisher && atk.finisherWindup > 0) {
+      a.windup = atk.finisherWindup;
+      events.push({ type: 'finisherWindup', pos: { ...p.pos }, facing: p.facing, duration: atk.finisherWindup });
+      return;
+    }
+    a.time = atk.duration;
+    events.push(comboAttack(p, atk, step));
+    return;
+  }
+
+  a.time -= dt;
+  if (a.time <= EPSILON) a.time = 0;
+  if (a.combo > 0 && a.cooldown <= EPSILON && !dashing) {
+    a.idle += dt;
+    if (a.idle > atk.comboResetTime) {
+      a.combo = 0;
+      a.idle = 0;
+    }
+  }
 }

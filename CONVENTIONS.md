@@ -59,6 +59,9 @@ bàn phím, chuột ──> input.read() ──> stepGame(state, input, dt) ─�
 | `state.player.moving` | boolean | Đang di chuyển |
 | `state.player.dash.time` | số (giây) | > 0 nghĩa là đang lướt |
 | `state.player.attack.time` | số (giây) | > 0 nghĩa là đang vung đòn |
+| `state.player.attack.combo` | số | Chuỗi Chém lửa: 0 = chưa vào chuỗi, 1..n = đòn vừa vung (n = số đòn trong `data/player.json > attack.combo`) |
+| `state.player.attack.windup` | số (giây) | > 0 nghĩa là đang gồng đòn cuối (nhân vật đứng yên). Về 0 mà không có `attack` theo sau là đòn cuối bị lướt huỷ |
+| `state.hitStop` | số (giây) | > 0 nghĩa là đang khựng hình sau đòn cuối trúng quái: logic đứng yên, renderer nên dừng mixer và hạt |
 | `state.light.value`, `state.light.max` | số | Lượng ánh sáng (máu) |
 | `state.lightRadius` | số (mét) | **Bán kính vùng sáng. Shader đèn lồng đọc trường này.** 0 nghĩa là đèn tắt |
 | `state.player.invulnerable` | số (giây) | > 0 nghĩa là đang miễn sát thương sau khi bị đánh (nên cho nhấp nháy) |
@@ -77,7 +80,9 @@ bàn phím, chuột ──> input.read() ──> stepGame(state, input, dt) ─�
 | `type` | Trường kèm theo | Khi nào |
 | --- | --- | --- |
 | `dash` | `pos`, `dir` | Bắt đầu lướt |
-| `attack` | `origin`, `facing`, `range`, `arcDegrees`, `damage` | Vung một đòn |
+| `attack` | `origin`, `facing`, `range`, `arcDegrees`, `damage`, `knockback`, `comboStep`, `finisher` | Vung một đòn. `comboStep`: đòn thứ mấy của chuỗi (1..n). `finisher: true` ở đòn cuối |
+| `finisherWindup` | `pos`, `facing`, `duration` | Bắt đầu gồng đòn cuối; `attack` với `finisher: true` tới sau `duration` giây, trừ khi người chơi lướt huỷ |
+| `hitStop` | `duration` | Đòn cuối trúng ít nhất một quái: logic đứng yên `duration` giây |
 | `lightBurst` | `pos`, `radius`, `damage` | Dùng chiêu bùng sáng thành công |
 | `lightBurstFailed` | | Không đủ sáng để bùng |
 | `lightOut` | | Hết sáng, thua |
@@ -104,7 +109,7 @@ bàn phím, chuột ──> input.read() ──> stepGame(state, input, dt) ─�
 | `bossVolley` | `id`, `pos`, `count` | Boss bắn một vòng đạn |
 | `bossDefeated` | | Boss chết, mọi thứ trong phòng tan biến |
 
-Sự kiện `attack` có thêm `followUp: true` khi là nhát thứ hai của Đèn Kép.
+Sự kiện `attack` có thêm `followUp: true` khi là nhát thứ hai của Chém đôi (chỉ có ở các đòn thường, không có ở đòn cuối).
 
 Thêm sự kiện mới thì thêm dòng vào bảng này cùng lúc với code.
 

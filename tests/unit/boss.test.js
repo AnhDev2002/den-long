@@ -28,6 +28,7 @@ function breakPillars(s, pillars) {
     s.player.pos.x = p.pos.x;
     s.player.pos.z = p.pos.z - 1.2;
     s.player.attack.cooldown = 0;
+    s.player.attack.combo = 0; // đòn 1 của chuỗi
     stepGame(s, input({ attack: true, aim: { ...p.pos } }), DT);
   }
 }
@@ -114,6 +115,7 @@ test('phá hết cột: boss lộ điểm yếu, nhận thêm sát thương, r�
   s.player.pos.x = boss.pos.x;
   s.player.pos.z = boss.pos.z + boss.radius + 1;
   s.player.attack.cooldown = 0;
+    s.player.attack.combo = 0; // đòn 1 của chuỗi
   const hp = boss.hp;
   stepGame(s, input({ attack: true, aim: { ...boss.pos } }), DT);
   const cfg = s.data.enemies.boss;
@@ -148,6 +150,7 @@ test('boss chết thì mọi thứ tan biến và thắng lượt', () => {
   s.player.pos.x = boss.pos.x;
   s.player.pos.z = boss.pos.z + boss.radius + 1;
   s.player.attack.cooldown = 0;
+    s.player.attack.combo = 0; // đòn 1 của chuỗi
   const events = run(s, 0.1, input({ attack: true, aim: { ...boss.pos } }));
   assert.ok(events.some((e) => e.type === 'bossDefeated'));
   assert.ok(events.some((e) => e.type === 'runWon'));

@@ -15,31 +15,45 @@ function pushAway(from, to, strength) {
   return { x: (dx / d) * strength, z: (dz / d) * strength };
 }
 
-/** Một nhát chém: trúng mọi quái trong hình quạt. */
+/**
+ * Một nhát chém: trúng mọi quái trong hình quạt.
+ * @returns {number} Số quái trúng đòn.
+ */
 function strike(state, attack, damage, events) {
-  const knock = state.data.player.attack.knockback;
+  const knock = attack.knockback ?? state.data.player.attack.knockback;
+  let hits = 0;
   for (const e of state.enemies) {
     if (e.dead) continue;
     if (isInAttackArc(attack.origin, attack.facing, e.pos, attack.range, attack.arcDegrees, e.radius)) {
       damageEnemy(e, damage, events, pushAway(attack.origin, e.pos, knock));
+      hits++;
     }
   }
+  return hits;
 }
 
 /** Xử lý sự kiện 'attack' của người chơi. */
 export function resolveAttack(state, attack, events) {
-  strike(state, attack, attack.damage, events);
+  const hits = strike(state, attack, attack.damage, events);
   const specials = state.data.specials ?? {};
   const cfg = state.data.player.specials;
+  const hitStop = state.data.player.attack.finisherHitStop ?? 0;
 
-  if (specials.doubleStrike) {
+  // Đòn cuối của chuỗi trúng quái: khựng hình một nhịp.
+  if (attack.finisher && hits > 0 && hitStop > 0) {
+    state.hitStop = hitStop;
+    events.push({ type: 'hitStop', duration: hitStop });
+  }
+  // Chém đôi chỉ áp cho các đòn thường, không nhân đôi đòn cuối.
+  if (specials.doubleStrike && !attack.finisher) {
     state.pendingStrikes.push({
       time: cfg.doubleStrike.delay,
       attack: { ...attack, origin: { ...attack.origin } },
       damage: attack.damage * cfg.doubleStrike.damageMultiplier,
     });
   }
-  if (specials.pierce) {
+  // Lửa xuyên chỉ bắn ở đòn cuối của chuỗi.
+  if (specials.pierce && attack.finisher) {
     const dir = facingVector(attack.facing);
     const c = cfg.pierce;
     const pos = { x: attack.origin.x + dir.x * 0.6, z: attack.origin.z + dir.z * 0.6 };
