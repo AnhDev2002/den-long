@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, stepGame } from '../../src/core/game.js';
+import { createGame, stepGame, chooseUpgrade } from '../../src/core/game.js';
 import { damageLight } from '../../src/systems/light/light.js';
+import { applyUpgrade } from '../../src/upgrades/upgrades.js';
 import { loadData, input } from './helpers.js';
 
 const DT = 1 / 60;
@@ -37,4 +38,24 @@ test('hết sáng thì thua và dừng logic', () => {
   assert.equal(s.status, 'lost');
   assert.ok(events.find((e) => e.type === 'lightOut'));
   assert.deepEqual(stepGame(s, input({ move: { x: 1, z: 0 } }), DT), []);
+});
+
+test('Hậu Đăng cộng cả lượng sáng đang có, vùng sáng không co lại', () => {
+  const s = createGame(loadData());
+  damageLight(s.light, 40);
+  stepGame(s, input(), DT);
+  const before = s.lightRadius;
+  s.status = 'choosing';
+  chooseUpgrade(s, s.data.upgrades.find((u) => u.id === 'long-den-day'));
+  assert.equal(s.light.max, 125);
+  assert.equal(s.light.value, 85);
+  assert.ok(s.lightRadius >= before);
+});
+
+test('bắt đầu lượt với Hậu Đăng (thẻ khởi đầu của Khai Tâm) vẫn đầy sáng', () => {
+  const base = loadData();
+  const data = applyUpgrade(base, base.upgrades.find((u) => u.id === 'long-den-day'));
+  const s = createGame(data);
+  assert.equal(s.light.value, s.light.max);
+  assert.equal(s.lightRadius, data.light.maxRadius);
 });

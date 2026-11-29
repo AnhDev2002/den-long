@@ -152,7 +152,8 @@ window.addEventListener('keydown', (e) => {
     }
     return;
   }
-  // Phím chỉ dùng khi phát triển.
+  // Phím chỉ dùng khi phát triển: bản build (GitHub Pages) không có R, K, B.
+  if (!import.meta.env.DEV) return;
   if (e.code === 'KeyR') restart();
   if (session !== 'active') return;
   if (e.code === 'KeyK' && state.status === 'playing') damageLight(state.light, 10);
