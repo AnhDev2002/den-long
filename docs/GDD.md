@@ -71,6 +71,21 @@ Cột "Hán Việt (cũ)" giữ bộ tên trước đây để đổi lại khi 
 - Chém đôi chỉ áp cho đòn 1–3. Lửa xuyên chỉ bắn ở đòn cuối (90% sát thương đòn cuối).
 - Cân bằng: bot chơi 300 lượt chọn thẻ ngẫu nhiên thắng 156 lượt, bản trước chuỗi đòn thắng 161.
 
+## Chuyển cảnh
+
+Mọi chuyển cảnh dùng một ngôn ngữ: vùng sáng đèn lồng khép lại về sát đèn hoặc mở ra. Màu chỉ có đen, cam đèn lồng và kem, không chớp trắng. Các cảnh dừng logic bỏ qua được bằng phím hoặc chuột sau 0,5 s.
+
+| Cảnh | Thời lượng | Logic |
+| --- | --- | --- |
+| Intro vào game | 3 s (lượt sau 1,5 s) | đứng yên |
+| Vào phòng (thẻ tên phòng) | 1,5 s, cũng là khoảng nghỉ trước đợt quái đầu | vẫn chạy, chưa có quái |
+| Dọn xong phòng tới khi hiện thẻ | 1,2 s | đứng yên |
+| Chọn thẻ xong tới phòng mới | 1 s | đứng yên |
+| Hạ boss tới màn Chiến thắng | 3,5 s, cả đại điện bừng sáng | đứng yên |
+| Thua tới màn Đèn đã tắt | 1,5 s, đèn lập loè rồi tắt | đứng yên |
+
+Số liệu ở `data/presentation.json` và `rooms.introDelay`. Dòng dẫn truyện intro để trống, viết sau.
+
 ## Quái
 
 | Quái | Kiểu | Điểm đặc biệt |

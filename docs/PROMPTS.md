@@ -104,3 +104,72 @@ chấm thứ n sáng khi combo >= n; chấm thứ 4 có màu khác và nhấp nh
 (đòn cuối sẵn sàng). combo về 0 thì tắt hết. Chữ hiển thị (nếu có) đặt trong src/ui/text.js.
 Không sửa state. Lướt lúc đang gồng đòn cuối thì combo về 3: chấm 4 tắt. npm test phải xanh. Commit với thông điệp bắt đầu bằng "T24:".
 ```
+
+## Gemini 4 Neon: T25 hình và âm thanh chuyển cảnh
+
+```
+Đọc CONVENTIONS.md (mục 5b), docs/GDD.md và docs/HANDOFF.md trước.
+Làm việc T25 trên nhánh t25-chuyen-canh-hinh, chỉ sửa trong src/render/, src/audio/, assets/
+và ghi bàn giao vào docs/HANDOFF.md.
+
+Bối cảnh: thêm chuyển cảnh mượt, đồng nhất, không loè loẹt. Mọi chuyển cảnh dùng một ngôn ngữ
+duy nhất: vùng sáng đèn lồng khép lại về sát đèn hoặc mở ra (như ống kính).
+Màu chỉ có đen, cam đèn lồng, kem; tím chỉ cho quái và boss. Không chớp trắng màn hình.
+
+Hợp đồng (chỉ đọc, không sửa state): renderer.render(state, alpha, presentation),
+presentation = { phase, progress, elapsed } (object dùng lại mỗi khung hình), progress 0..1:
+- 'menu': chưa vào lượt (sảnh T27 sẽ dùng). progress luôn 0, dùng elapsed nếu cần chuyển động lặp.
+- 'gameIntro': camera hạ từ trên cao xuống góc chơi chuẩn, vùng sáng mở từ 0 tới state.lightRadius.
+  Logic đứng yên trong cảnh này.
+- 'roomIntro': vùng sáng mở từ sát đèn (khoảng 0,6 m) tới state.lightRadius. Logic VẪN chạy
+  (người chơi đi được, quái chưa ra cho tới hết rooms.introDelay).
+- 'roomClear': khựng hình khoảng 0,1 s ở đầu (dừng mixer và hạt), rồi tro của quái vừa chết bay
+  thành đốm lửa cam nhỏ về đèn lồng; vùng sáng nở dần tới bán kính mới sau khi hồi sáng.
+- 'cardOutro': vùng sáng khép về sát đèn rồi tối hẳn.
+- 'bossVictory': khựng hình 0,15 s, rồi chậm lại (mixer chạy khoảng 35% tốc độ) trong khoảng 1 s;
+  dòng ánh sáng ấm trào ra từ hốc ngực Người Nuốt Đèn, chảy về đèn lồng; sau đó vùng sáng lan ra
+  soi sáng toàn bộ đại điện (vượt maxRadius, phủ hết phòng) và giữ sáng tới hết cảnh.
+  Lưu ý: boss đã bị xoá khỏi state.enemies ở bước có bossDefeated, hãy giữ lại vị trí và mô hình
+  của nó trong renderer khi nhận bossDefeated.
+- 'defeat': lửa đèn lập loè mạnh dần rồi tắt, vùng sáng co về 0, nhân vật chạy clip 'death'.
+- null: chơi bình thường.
+Mọi giá trị bán kính lúc chuyển cảnh chỉ là bán kính HIỂN THỊ, tính trong renderer,
+không ghi vào state.lightRadius. Không cấp phát object mỗi khung hình.
+Âm thanh: tiếng khép/mở đèn nhẹ cho roomIntro và cardOutro; bossVictory có nhạc lắng dần rồi
+một hợp âm sáng ngắn; defeat có tiếng bấc đèn tắt. Không chồng tiếng với sfx sẵn có của
+roomCleared và runWon (dời hoặc thay nếu trùng). Audio chỉ nhận events; nếu cần biết cảnh
+thì thêm tham số presentation vào audio.handleEvents và ghi vào HANDOFF để Claude Code nối trong main.js.
+Máy bật prefers-reduced-motion: bỏ camera hạ xuống và chậm lại, chỉ mờ dần.
+
+Ngân sách: dưới 200 draw call, dưới 300.000 tam giác. npm test phải xanh, Console sạch lỗi đỏ.
+Ghi vào docs/HANDOFF.md và commit với thông điệp bắt đầu bằng "T25:".
+```
+
+## Codex: T25 chữ và giao diện chuyển cảnh
+
+```
+Đọc CONVENTIONS.md (mục 5b) và docs/HANDOFF.md trước.
+Làm việc T25 trên nhánh t25-chuyen-canh-ui, chỉ sửa trong src/ui/, src/meta/, index.html
+và tests/unit.
+
+Bối cảnh: thêm chuyển cảnh mượt, đồng nhất, không loè loẹt. Chữ tiêu đề dùng font có chân
+như tên game ở menu; chữ chỉ hiện dần và mờ dần, không trượt hay phóng to.
+Thời lượng: 0,2 s chi tiết nhỏ, 0,6 s bảng giao diện. Chuyển động nhanh đầu chậm cuối, không nảy.
+
+Hợp đồng: ui.update(state, presentation), presentation = { phase, progress, elapsed } (xem CONVENTIONS.md mục 5b).
+1. Thẻ tên phòng khi phase === 'roomIntro': "Phòng N · <tên phòng>" giữa màn hình, hiện rồi mờ.
+   Thêm tên 5 phòng vào src/ui/text.js: Cổng thành ngầm, Chợ bỏ hoang, Kênh nước ngầm,
+   Đền thờ đổ nát, Điện của Người Nuốt Đèn.
+   Logic đã không phát waveIncoming cho đợt 1, nên không cần chặn băng "Quái sắp tới".
+2. Dòng dẫn truyện khi phase === 'gameIntro': đọc TEXT.intro.lines (mảng chuỗi, để trống).
+   Trống thì không hiện gì. Chỉ hiện ở lượt đầu: thêm cờ introSeen vào dữ liệu lưu trong
+   src/meta/meta.js (readSave phải chấp nhận save cũ thiếu cờ này) và có test.
+3. Màn chọn thẻ: nền mờ dần trong 0,6 s, 3 thẻ hiện lần lượt cách nhau 60 ms; khi chọn,
+   thẻ được chọn sáng lên, hai thẻ kia mờ đi trong 0,3 s trước khi màn đóng.
+   (main.js đã đợi cảnh roomClear xong mới mở màn chọn thẻ.)
+4. Màn kết quả "Chiến thắng" và "Đèn đã tắt": main.js gọi ui.showScreen khi cảnh bossVictory / defeat
+   xong. Chỉ cần cho màn này mờ dần vào, không tự hẹn giờ.
+5. HUD ẩn trong 'gameIntro', 'bossVictory', 'defeat'; hiện lại mờ dần.
+6. prefers-reduced-motion: chỉ mờ dần, không có thẻ hiện lần lượt.
+Không sửa state. npm test phải xanh. Commit với thông điệp bắt đầu bằng "T25:".
+```

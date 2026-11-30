@@ -1,7 +1,7 @@
 // Kiểm tra file dữ liệu để không ai (người hay AI) lỡ tay làm hỏng khi chỉnh chỉ số.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadData } from './helpers.js';
+import { loadData, loadJson } from './helpers.js';
 
 const data = loadData();
 
@@ -75,4 +75,14 @@ test('phòng: đủ số phòng, boss ở phòng cuối, quái trong mọi đợ
     }
   }
   assert.deepEqual(Object.keys(r.roomWaves[String(r.bossRoom)][0]), ['boss'], 'phòng boss chỉ có boss');
+});
+
+test('rooms.introDelay và data/presentation.json hợp lệ', () => {
+  const rooms = loadJson('rooms');
+  assert.ok(rooms.introDelay >= 0 && rooms.introDelay <= 5);
+  const p = loadJson('presentation');
+  for (const key of ['gameIntro', 'gameIntroRepeat', 'roomIntro', 'roomClear', 'cardOutro', 'bossVictory', 'defeat']) {
+    assert.ok(p[key] > 0 && p[key] <= 6, key);
+  }
+  assert.ok(p.skipAfter >= 0 && p.skipAfter < p.roomClear);
 });

@@ -112,7 +112,7 @@ export function createGameUI({ onStart, onResume, onRestart, onCamp }) {
     const percent = healthPercent(state.light.value, state.light.max);
     if (lightBar.value !== percent) lightBar.value = percent;
     setText(lightValue, `${Math.ceil(state.light.value)} / ${state.light.max}`);
-    const wave = state.room.totalWaves > 1 ? ` · ${TEXT.ui.wave} ${state.room.wave}/${state.room.totalWaves}` : '';
+    const wave = state.room.totalWaves > 1 ? ` · ${TEXT.ui.wave} ${Math.max(1, state.room.wave)}/${state.room.totalWaves}` : '';
     setText(room, `${TEXT.ui.room} ${state.room.index}/${state.room.total}${wave}`);
     setText(enemies, `${state.enemies.length} ${TEXT.ui.enemiesLeft}`);
     setText(ash, `${state.ash} ${TEXT.resources.ash}`);
@@ -135,9 +135,8 @@ export function createGameUI({ onStart, onResume, onRestart, onCamp }) {
         light.classList.add('hit');
       }
       if (event.type === 'roomCleared' || event.type === 'runWon') cleared++;
-      if (event.type === 'runWon') showScreen('won', state);
     }
-    if (state.status === 'lost') showScreen('lost', state);
+    // Màn "Chiến thắng" / "Đèn đã tắt" do main.js mở khi cảnh bossVictory / defeat xong (T25).
     // Hồi sáng cùng bước với lúc mở màn chọn thẻ hoặc màn thắng.
     const healed = events.find((event) => event.type === 'lightRestored');
     if (healed?.amount > 0) {

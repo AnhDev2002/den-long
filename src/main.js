@@ -6,12 +6,22 @@ import enemiesData from '../data/enemies.json';
 import upgradesData from '../data/upgrades.json';
 import roomsData from '../data/rooms.json';
 import metaData from '../data/meta.json';
+import presentationData from '../data/presentation.json';
 
 import { LOGIC_STEP } from './core/constants.js';
 import { createLoop } from './core/loop.js';
 import { createInput } from './core/input.js';
 import { createGame, stepGame, chooseUpgrade, jumpToRoom } from './core/game.js';
 import { damageLight } from './systems/light/light.js';
+import {
+  createDirector,
+  isBlocking,
+  phaseForEvents,
+  readPresentation,
+  skipPhase,
+  startPhase,
+  stepDirector,
+} from './core/presentation.js';
 import { availableUpgrades, rollChoices } from './upgrades/upgrades.js';
 import { createRenderer } from './render/renderer.js';
 import { createAudio } from './audio/audio.js';
@@ -42,6 +52,12 @@ const input = createInput(canvas, {
   onImeDetected: showImeNotice,
 });
 let session = 'menu';
+// Chuyển cảnh (T25): director giữ cảnh hiện tại; presentation là object dùng lại mỗi khung hình.
+const director = createDirector(presentationData);
+const presentation = { phase: null, progress: 0, elapsed: 0 };
+let runsStarted = 0;
+let pendingUpgrade = null; // thẻ vừa chọn, áp khi cảnh cardOutro xong
+startPhase(director, 'menu');
 const ui = createGameUI({ onStart: restart, onResume: resume, onRestart: restart, onCamp: openCamp });
 const camp = createCamp(metaData.upgrades, {
   onStart: restart,
@@ -57,10 +73,22 @@ function handleEvents(events) {
   }
   renderer.handleEvents(events);
   audio.handleEvents(events, state);
-  for (const e of events) {
-    if (e.type === 'roomCleared') openPicker();
-  }
   ui.handleEvents(events, state);
+  const phase = phaseForEvents(events);
+  if (phase) startPhase(director, phase);
+}
+
+/** Một cảnh chuyển vừa xong (hết giờ hoặc bị bỏ qua): làm bước kế của luồng chơi. */
+function onPhaseEnd(phase) {
+  if (phase === 'roomClear') openPicker();
+  else if (phase === 'cardOutro') {
+    const upgrade = pendingUpgrade;
+    pendingUpgrade = null;
+    if (upgrade) chooseUpgrade(state, upgrade);
+    input.clearEdges();
+  } else if (phase === 'bossVictory' || phase === 'defeat') {
+    ui.showScreen(state.status, state);
+  }
 }
 
 function updateSave(next) {
@@ -81,14 +109,16 @@ function openPicker() {
   const pool = availableUpgrades(state.data.upgrades, state.data);
   const choices = rollChoices(pool, state.data.rooms.upgradeChoices, state.rng);
   if (choices.length === 0) {
-    chooseUpgrade(state, { id: 'none', effects: [] });
+    pendingUpgrade = { id: 'none', effects: [] };
+    startPhase(director, 'cardOutro');
     return;
   }
   const current = state;
   closePicker = showUpgradePicker(choices, (upgrade) => {
     closePicker = null;
     if (state === current) {
-      chooseUpgrade(state, upgrade);
+      pendingUpgrade = upgrade;
+      startPhase(director, 'cardOutro');
       resume();
     }
   });
@@ -106,6 +136,9 @@ function restart() {
   closePicker = null;
   runId = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
   state = createGame(applyMeta(data, save, Math.random()));
+  pendingUpgrade = null;
+  startPhase(director, 'gameIntro', { repeat: runsStarted > 0 });
+  runsStarted++;
   session = 'active';
   audio.setPaused(false);
   input.clearEdges();
@@ -115,20 +148,34 @@ function restart() {
 const loop = createLoop({
   step: LOGIC_STEP,
   update(dt) {
-    if (session !== 'active' || state.status !== 'playing') return;
+    // Màn hình đầu: chỉ chạy đồng hồ cảnh 'menu' (elapsed cho chuyển động lặp của sảnh).
+    if (session === 'menu') stepDirector(director, dt);
+    if (session !== 'active') return;
+    const ended = stepDirector(director, dt);
+    if (ended) onPhaseEnd(ended);
+    if (isBlocking(director) || state.status !== 'playing') return;
     const events = stepGame(state, input.read(), dt);
     input.clearEdges();
     handleEvents(events);
   },
   render(alpha) {
-    const blend = session === 'active' && state.status === 'playing' ? alpha : 1;
-    renderer.render(state, blend);
-    ui.update(state);
+    const moving = session === 'active' && state.status === 'playing' && !isBlocking(director);
+    readPresentation(director, presentation);
+    renderer.render(state, moving ? alpha : 1, presentation);
+    ui.update(state, presentation);
     ui.updateStats(performance.now(), renderer.info);
   },
 });
 
-window.addEventListener('pointerdown', () => audio.unlock(), { capture: true, passive: true });
+/** Bấm phím hoặc chuột khi đang có cảnh chặn: bỏ qua cảnh (sau skipAfter giây). */
+function trySkip() {
+  return session === 'active' && skipPhase(director);
+}
+
+window.addEventListener('pointerdown', () => {
+  audio.unlock();
+  trySkip();
+}, { capture: true, passive: true });
 
 window.addEventListener('keydown', (e) => {
   if (e.altKey || e.ctrlKey || e.metaKey) return;
@@ -143,6 +190,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.repeat || session === 'menu' || session === 'camp') return;
+  if (e.code !== 'KeyP' && trySkip()) return;
   if (e.code === 'KeyP' && state.status === 'playing') {
     if (session === 'paused') resume();
     else {
@@ -160,6 +208,8 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyB' && state.status !== 'lost' && state.status !== 'won') {
     if (closePicker) closePicker();
     closePicker = null;
+    pendingUpgrade = null;
+    startPhase(director, null);
     jumpToRoom(state, state.data.rooms.bossRoom);
     resume();
   }

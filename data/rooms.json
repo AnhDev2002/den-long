@@ -8,6 +8,7 @@
   "tileSize": 2,
   "upgradeChoices": 3,
   "spawnMinDistance": 5,
+  "introDelay": 1.5,
   "waveDelay": 1.5,
   "nextWaveWhenLeft": 1,
   "roomWaves": {

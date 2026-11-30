@@ -9,13 +9,20 @@ export function loadJson(name) {
   return JSON.parse(readFileSync(join(dataDir, `${name}.json`), 'utf8'));
 }
 
-export function loadData() {
+/**
+ * Dữ liệu thật trong data/*.json.
+ * Mặc định tắt khoảng nghỉ đầu phòng (introDelay = 0) để test chiến đấu có quái ngay khi vào phòng.
+ * Test về khoảng nghỉ gọi loadData({ introDelay: true }) để giữ giá trị thật.
+ */
+export function loadData({ introDelay = false } = {}) {
+  const rooms = loadJson('rooms');
+  if (!introDelay) rooms.introDelay = 0;
   return {
     player: loadJson('player'),
     light: loadJson('light'),
     enemies: loadJson('enemies'),
     upgrades: loadJson('upgrades'),
-    rooms: loadJson('rooms'),
+    rooms,
   };
 }
 
