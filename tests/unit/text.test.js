@@ -25,10 +25,16 @@ test('khoá không tồn tại thì báo lỗi rõ ràng', () => {
   assert.throws(() => lookup('skills.khongCo'), /text\.js/);
 });
 
-test('mô tả nâng cấp dùng đúng tên chiêu và tài nguyên mới', () => {
+test('mỗi thẻ nâng cấp có tên và mô tả trong src/ui/text.js, không thừa thẻ nào', () => {
   const { upgrades } = loadData();
-  const all = upgrades.map((u) => u.description).join(' ');
-  for (const old of ['ánh sáng', 'bùng sáng', 'Đòn đánh', 'lướt']) {
-    assert.ok(!all.includes(old), `còn sót tên cũ "${old}"`);
+  for (const u of upgrades) {
+    const copy = TEXT.upgrades[u.id];
+    assert.ok(copy?.name && copy?.description, `thẻ ${u.id} thiếu tên hoặc mô tả`);
   }
+  assert.deepEqual(Object.keys(TEXT.upgrades).sort(), upgrades.map((u) => u.id).sort());
+});
+
+test('mô tả dùng tên chiêu đang đặt trong TEXT.skills', () => {
+  assert.ok(TEXT.upgrades['lua-manh'].description.includes(TEXT.skills.attack));
+  assert.ok(TEXT.upgrades['bung-sang-rong'].description.includes(TEXT.skills.burst));
 });

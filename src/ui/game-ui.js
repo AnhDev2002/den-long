@@ -188,7 +188,7 @@ export function createGameUI({ onStart, onResume, onRestart, onCamp }) {
     light.classList.remove('hit');
     play();
     if (startingCard) {
-      waveBanner.textContent = TEXT.camp.startingCard(startingCard.name);
+      waveBanner.textContent = TEXT.camp.startingCard(TEXT.upgrades[startingCard.id].name);
       waveBanner.hidden = false;
       waveTimer = setTimeout(() => { waveBanner.hidden = true; }, 2500);
     }

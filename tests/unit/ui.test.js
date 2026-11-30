@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { formatTime, healthPercent, bossStatus } from '../../src/ui/format.js';
 import { blocksResultInput } from '../../src/ui/game-ui.js';
+import { TEXT } from '../../src/ui/text.js';
 
 test('màn kết quả bỏ qua click và phím trong 800 ms, luôn chặn Space/Enter', () => {
   for (const key of [undefined, 'Tab', 'r', 'F3']) {
@@ -29,7 +30,7 @@ test('phần trăm máu dùng giới hạn hiện hành và nằm trong 0–100'
 });
 
 test('boss có khiên chỉ cách phá, boss lộ điểm yếu đếm giây còn lại', () => {
-  assert.equal(bossStatus({ phase: 'shielded', exposedTime: 0 }), 'Ám trụ hộ thể: phá hết Ám Trụ');
-  assert.equal(bossStatus({ phase: 'exposed', exposedTime: 6.1 }), 'PHÁ PHÒNG · 7 giây');
-  assert.equal(bossStatus({ phase: 'exposed', exposedTime: 0.01 }), 'PHÁ PHÒNG · 1 giây');
+  assert.equal(bossStatus({ phase: 'shielded', exposedTime: 0 }), TEXT.states.shielded);
+  assert.equal(bossStatus({ phase: 'exposed', exposedTime: 6.1 }), `${TEXT.states.exposed} · 7 giây`);
+  assert.equal(bossStatus({ phase: 'exposed', exposedTime: 0.01 }), `${TEXT.states.exposed} · 1 giây`);
 });

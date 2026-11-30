@@ -53,7 +53,6 @@ test('đủ 10 nâng cấp, id không trùng, chỉ số trỏ tới đúng ch�
   const ids = new Set(data.upgrades.map((u) => u.id));
   assert.equal(ids.size, data.upgrades.length, 'id nâng cấp bị trùng');
   for (const u of data.upgrades) {
-    assert.ok(u.name && u.description, `nâng cấp ${u.id} thiếu tên hoặc mô tả`);
     assert.ok(u.effects || u.special, `nâng cấp ${u.id} không có hiệu ứng`);
     for (const eff of u.effects ?? []) {
       assert.ok(['add', 'mul'].includes(eff.op), `${u.id}: op phải là add hoặc mul`);
