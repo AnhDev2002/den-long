@@ -40,6 +40,8 @@ export function createGame(data, { seed = randomSeed() } = {}) {
     hazards: [],
     pendingStrikes: [],
     trailTimer: 0,
+    hitStop: 0, // > 0: khựng hình sau đòn cuối trúng quái, logic đứng yên
+
     ash: 0,
     kills: 0,
     pendingEvents: [],
@@ -73,6 +75,12 @@ export function stepGame(state, input, dt) {
   // Sự kiện sinh ra ngoài stepGame (bắt đầu phòng) được trả về ở bước kế tiếp.
   const events = state.pendingEvents.length ? state.pendingEvents.splice(0) : [];
   if (state.status !== 'playing') return events;
+  // Khựng hình: cả màn đứng yên một nhịp ngắn cho đòn cuối có lực.
+  if (state.hitStop > 0) {
+    state.hitStop -= dt;
+    if (state.hitStop < 1e-9) state.hitStop = 0;
+    return events;
+  }
   const { data } = state;
   state.time += dt;
   const hurtPlayer = makeHurtPlayer(state);

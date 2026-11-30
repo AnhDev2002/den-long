@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createGame, stepGame, chooseUpgrade } from '../../src/core/game.js';
+import { createEnemy } from '../../src/enemies/enemies.js';
+import { createRng } from '../../src/core/rng.js';
 import { damageLight } from '../../src/systems/light/light.js';
 import { applyUpgrade } from '../../src/upgrades/upgrades.js';
 import { loadData, input } from './helpers.js';
@@ -58,4 +60,27 @@ test('bắt đầu lượt với Hậu Đăng (thẻ khởi đầu của Khai T�
   const s = createGame(data);
   assert.equal(s.light.value, s.light.max);
   assert.equal(s.lightRadius, data.light.maxRadius);
+});
+
+test('đòn cuối trúng quái thì khựng hình: logic đứng yên finisherHitStop giây', () => {
+  const s = createGame(loadData(), { seed: 3 });
+  s.pendingEvents = [];
+  const e = createEnemy('crawler', s.data.enemies.crawler, { x: 0, z: 1.5 }, createRng(1));
+  e.spawnTime = 0;
+  e.hp = e.maxHp = 1000;
+  s.enemies = [e];
+  s.player.attack.combo = s.data.player.attack.combo.length - 1;
+  const events = [];
+  for (let i = 0; i < 20 && !events.some((ev) => ev.type === 'hitStop'); i++) {
+    events.push(...stepGame(s, input({ attack: true, aim: { x: 0, z: 5 } }), DT));
+  }
+  const stop = events.find((ev) => ev.type === 'hitStop');
+  assert.equal(stop?.duration, s.data.player.attack.finisherHitStop);
+  const t = s.time;
+  const pos = { ...e.pos };
+  stepGame(s, input({ move: { x: 1, z: 0 } }), DT);
+  assert.equal(s.time, t, 'thời gian vẫn chạy trong lúc khựng hình');
+  assert.deepEqual(e.pos, pos, 'quái vẫn di chuyển trong lúc khựng hình');
+  for (let i = 0; i < 10; i++) stepGame(s, input(), DT);
+  assert.ok(s.time > t, 'khựng hình xong logic phải chạy lại');
 });

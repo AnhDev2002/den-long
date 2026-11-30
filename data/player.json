@@ -7,12 +7,21 @@
     "cooldown": 0.8
   },
   "attack": {
-    "damage": 10,
+    "damage": 8.5,
     "range": 1.8,
     "arcDegrees": 100,
-    "cooldown": 0.35,
+    "cooldown": 0.3,
     "duration": 0.12,
-    "knockback": 3
+    "knockback": 3,
+    "comboResetTime": 0.7,
+    "finisherWindup": 0.15,
+    "finisherHitStop": 0.07,
+    "combo": [
+      { "damageScale": 1, "rangeScale": 1, "arcDegrees": 100, "cooldown": 0.3, "knockbackScale": 1 },
+      { "damageScale": 1, "rangeScale": 1, "arcDegrees": 100, "cooldown": 0.3, "knockbackScale": 1 },
+      { "damageScale": 1.25, "rangeScale": 1.33, "arcDegrees": 60, "cooldown": 0.35, "knockbackScale": 1 },
+      { "damageScale": 2.75, "rangeScale": 1.22, "arcDegrees": 180, "cooldown": 0.6, "knockbackScale": 3, "finisher": true }
+    ]
   },
   "invulnerableAfterHit": 0.6,
   "specials": {
@@ -20,7 +29,7 @@
       "speed": 14,
       "range": 8,
       "radius": 0.25,
-      "damageMultiplier": 0.6
+      "damageMultiplier": 0.9
     },
     "doubleStrike": {
       "delay": 0.12,

@@ -47,9 +47,26 @@ Tài liệu này dùng tên mô tả (Bóng Bò, bùng sáng...) ở các phần
 | --- | --- |
 | WASD hoặc mũi tên | Di chuyển |
 | Chuột | Ngắm hướng |
-| Chuột trái (giữ) | Đánh liên tục |
+| Chuột trái (giữ) | Chuỗi Chém lửa 4 đòn, giữ chuột thì tự chạy hết chuỗi (xem mục Chuỗi Chém lửa) |
 | Chuột phải | Bùng sáng: tốn 15 ánh sáng, đẩy lùi và gây sát thương quanh người |
 | Shift | Lướt nhanh, có thời gian hồi |
+
+## Chuỗi Chém lửa
+
+Đòn đánh thường là chuỗi 4 đòn. Chỉ số trong `data/player.json > attack.combo`, nhân với `attack.damage` và `attack.range` gốc (nên thẻ và nâng cấp sát thương, tầm đánh áp cho mọi đòn).
+
+| Đòn | Kiểu | Sát thương | Tầm / vòng cung | Hồi chiêu |
+| --- | --- | --- | --- | --- |
+| 1 | Chém phải sang trái | 8,5 | 1,8 m / 100° | 0,30 s |
+| 2 | Chém trái sang phải | 8,5 | 1,8 m / 100° | 0,30 s |
+| 3 | Đâm thẳng | 10,6 | 2,4 m / 60° | 0,35 s |
+| 4 | Quét lửa (đòn cuối) | 23,4 | 2,2 m / 180° | 0,60 s, gồm 0,15 s gồng |
+
+- Phải đánh đủ 3 đòn mới tới đòn cuối. Ngưng đánh quá 0,7 s thì chuỗi về đòn 1.
+- Đòn cuối: gồng 0,15 s đứng yên rồi quét, đẩy lùi gấp 3, không tốn ánh sáng. Trúng quái thì khựng hình 0,07 s.
+- Lướt giữ nguyên chuỗi. Lướt lúc đang gồng thì huỷ đòn cuối, chuỗi vẫn ở đòn 3. Bị trúng đòn không mất chuỗi.
+- Chém đôi chỉ áp cho đòn 1–3. Lửa xuyên chỉ bắn ở đòn cuối (90% sát thương đòn cuối).
+- Cân bằng: bot chơi 300 lượt chọn thẻ ngẫu nhiên thắng 156 lượt, bản trước chuỗi đòn thắng 161.
 
 ## Quái
 
