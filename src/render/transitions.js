@@ -16,6 +16,17 @@ const HALL_FOG_FAR = 98.0;
 const RECENT_KILL_CAPACITY = 12;
 const MAX_MOTES = 48;
 
+// Thông số góc nhìn, vùng sáng và đốm tro bay cho cảnh sảnh chính ('menu' - T27).
+export const MENU_FACING = 0.54;
+const MENU_LIGHT_RADIUS = 4.6;
+const MENU_FOG_NEAR = 8.5;
+const MENU_FOG_FAR = 15.5;
+const MENU_CAM_ADD_X = -6.15;
+const MENU_CAM_ADD_Y = -11.15;
+const MENU_CAM_ADD_Z = -6.15;
+const MENU_LOOK_ADD_Y = 0.28;
+const MENU_MOTE_COUNT = 16;
+
 const MOTE_VERTEX = /* glsl */ `
 varying vec2 vUv;
 varying vec3 vColor;
@@ -196,6 +207,14 @@ export function createTransitionController(scene, camera) {
   let roomClearMotesSpawned = false;
   let bossStreamInitialized = false;
   let victoryHallLitLatch = false;
+  let introFromMenu = false;
+  let roomIntroAfterGameIntro = false;
+  let menuExitCamX = MENU_CAM_ADD_X;
+  let menuExitCamY = MENU_CAM_ADD_Y;
+  let menuExitCamZ = MENU_CAM_ADD_Z;
+  let menuExitLookY = MENU_LOOK_ADD_Y;
+  let menuExitRadius = MENU_LIGHT_RADIUS;
+  let menuExitElapsed = 0;
   let capturedRadius = 9.0;
   let lastLiveRadius = 9.0;
   let lastNonZeroRadius = 9.0;
@@ -205,6 +224,25 @@ export function createTransitionController(scene, camera) {
   let bossHollowZ = -3.2;
   let lastStateRef = null;
   let prng = 0x51f2a9c3;
+
+  // Cấu hình cố định cho các đốm tro cam bay chậm lên ở sảnh chính (tính trước 1 lần, 0 cấp phát mỗi khung hình).
+  const menuMoteSpecs = [];
+  for (let i = 0; i < MENU_MOTE_COUNT; i++) {
+    const u1 = ((i * 0.61803398875) % 1);
+    const u2 = (((i * 7 + 3) % MENU_MOTE_COUNT) / MENU_MOTE_COUNT);
+    menuMoteSpecs.push({
+      angle: u1 * Math.PI * 2,
+      radius: 0.55 + u2 * 2.25,
+      yStart: 0.08 + ((i * 0.37) % 0.26),
+      rise: 1.65 + ((i * 0.29) % 0.65),
+      period: 5.8 + ((i * 0.83) % 3.4),
+      phaseOffset: (i * 0.417) % 1.0,
+      swayAmp: 0.09 + ((i * 0.19) % 0.14),
+      swayFreq: 0.75 + ((i * 0.23) % 0.65),
+      size: 0.055 + ((i * 0.31) % 0.055),
+      warmth: 0.30 + ((i * 0.43) % 0.55),
+    });
+  }
 
   // Kết quả xuất ra mỗi khung hình (tái sử dụng 1 object duy nhất).
   const out = {
@@ -222,6 +260,8 @@ export function createTransitionController(scene, camera) {
     warmthBoost: 0.0,
     flameVisibility: 1.0,
     forceDeathClip: false,
+    hasYawOverride: false,
+    yawOverride: 0.0,
   };
 
   function nextRand() {
@@ -424,14 +464,63 @@ export function createTransitionController(scene, camera) {
     }
   }
 
+  /** Vẽ vài đốm tro cam nhỏ bay chậm lên trong vùng sáng sảnh chính ('menu'), không cấp phát bộ nhớ. */
+  function renderMenuAshMotes(menuElapsed, fadeScale = 1.0) {
+    if (fadeScale <= 0.005) {
+      clearMotes();
+      return;
+    }
+    let liveCount = 0;
+    for (let i = 0; i < MENU_MOTE_COUNT; i++) {
+      const s = menuMoteSpecs[i];
+      const rawCycle = (menuElapsed / s.period + s.phaseOffset) % 1.0;
+      const localT = rawCycle < 0 ? rawCycle + 1.0 : rawCycle;
+      const env = Math.sin(localT * Math.PI);
+      if (env <= 0.01) continue;
+
+      const driftAngle = s.angle + localT * 0.35;
+      const swayX = Math.sin(menuElapsed * s.swayFreq + i * 1.7) * s.swayAmp;
+      const swayZ = Math.cos(menuElapsed * (s.swayFreq * 0.85) + i * 2.3) * s.swayAmp;
+      const px = Math.cos(driftAngle) * s.radius + swayX;
+      const py = s.yStart + localT * s.rise;
+      const pz = Math.sin(driftAngle) * s.radius + swayZ;
+
+      const curSize = s.size * (0.65 + 0.55 * env);
+      tmpPos.set(px, py, pz);
+      tmpScale.set(curSize, curSize, 1);
+      tmpMat4.compose(tmpPos, tmpQuat, tmpScale);
+      moteIM.setMatrixAt(liveCount, tmpMat4);
+
+      const brightness = 0.88 * env * fadeScale;
+      tmpColor.copy(orangeCol).lerp(creamCol, s.warmth).multiplyScalar(brightness);
+      moteIM.setColorAt(liveCount, tmpColor);
+      liveCount++;
+    }
+
+    moteIM.count = liveCount;
+    moteIM.visible = liveCount > 0;
+    if (liveCount > 0) {
+      moteIM.instanceMatrix.needsUpdate = true;
+      if (moteIM.instanceColor) moteIM.instanceColor.needsUpdate = true;
+    }
+  }
+
+  function shortestAngleDelta(fromRad, toRad) {
+    let d = (toRad - fromRad) % (Math.PI * 2);
+    if (d > Math.PI) d -= Math.PI * 2;
+    else if (d < -Math.PI) d += Math.PI * 2;
+    return d;
+  }
+
   /**
    * Bước 1 đầu mỗi khung hình: cập nhật đồng hồ pha và trả về hệ số tốc độ mixer/hạt (timeScale) + cờ chạy clip 'death'
    * trước khi cập nhật xương nhân vật (nhằm lấy toạ độ thực lanternWorldPos mới nhất cho bước 2).
    * @param {object} state
-   * @param {{ phase: string | null, progress: number } | null | undefined} presentation
+   * @param {{ phase: string | null, progress: number, elapsed?: number } | null | undefined} presentation
    * @param {number} frameDt
    */
   function stepTiming(state, presentation, frameDt) {
+    const prevPhaseBeforeReset = activePhase;
     if (lastStateRef !== null && state !== lastStateRef) {
       resetKillBuffer();
       clearMotes();
@@ -448,22 +537,42 @@ export function createTransitionController(scene, camera) {
     const phase = presentation?.phase ?? null;
 
     if (phase !== activePhase) {
-      if (phase === 'roomClear') {
+      if (phase === 'menu') {
+        introFromMenu = false;
+        victoryHallLitLatch = false;
+        clearMotes();
+      } else if (phase === 'gameIntro') {
+        introFromMenu = prevPhaseBeforeReset === 'menu';
+        roomIntroAfterGameIntro = false;
+        if (!introFromMenu) {
+          clearMotes();
+        }
+      } else if (phase === 'roomIntro') {
+        introFromMenu = false;
+        roomIntroAfterGameIntro = prevPhaseBeforeReset === 'gameIntro';
+        capturedRadius = lastLiveRadius;
+        clearMotes();
+      } else if (phase === 'roomClear') {
+        introFromMenu = false;
         capturedRadius = lastLiveRadius;
         roomClearMotesSpawned = false;
         clearMotes();
       } else if (phase === 'cardOutro') {
+        introFromMenu = false;
         capturedRadius = Math.max(CLOSE_LANTERN_RADIUS, lastLiveRadius);
         clearMotes();
       } else if (phase === 'bossVictory') {
+        introFromMenu = false;
         capturedRadius = Math.max(2.2, lastNonZeroRadius);
         bossStreamInitialized = false;
         victoryHallLitLatch = true;
         clearMotes();
       } else if (phase === 'defeat') {
+        introFromMenu = false;
         capturedRadius = Math.max(2.2, lastNonZeroRadius);
         clearMotes();
       } else {
+        introFromMenu = false;
         clearMotes();
       }
       activePhase = phase;
@@ -544,8 +653,11 @@ export function createTransitionController(scene, camera) {
     out.flickerOverride = -1.0;
     out.warmthBoost = 0.0;
     out.flameVisibility = 1.0;
+    out.hasYawOverride = false;
+    out.yawOverride = 0.0;
 
     const stateTargetR = Math.max(0, state.lightRadius);
+    const presElapsed = Number.isFinite(presentation?.elapsed) ? presentation.elapsed : phaseElapsedSec;
 
     // Khi vừa xong 'bossVictory' và đang ở màn chiến thắng (state.status === 'won'): giữ đại điện sáng rực tới hết cảnh!
     if (phase === null) {
@@ -570,12 +682,83 @@ export function createTransitionController(scene, camera) {
     out.hasOverride = true;
 
     switch (phase) {
-      case 'gameIntro': {
-        // Mở vùng sáng từ 0 tới state.lightRadius; hạ camera từ cao xuống góc chuẩn (trừ khi bật reduced-motion).
+      case 'menu': {
+        // Cảnh 3D sảnh chính (T27): camera gần & thấp đặt Người giữ đèn chính giữa màn hình trên sàn Phòng 1,
+        // vùng sáng ấm bao quanh nhân vật, phần ngoài chìm trong tối, vài đốm tro cam bay chậm lên.
+        setVeilOpacity(0);
+        const breatheX = reducedMotion ? 0 : Math.sin(presElapsed * 0.55) * 0.06;
+        const breatheY = reducedMotion ? 0 : Math.sin(presElapsed * 0.42 + 0.8) * 0.035;
+        const breatheZ = reducedMotion ? 0 : Math.cos(presElapsed * 0.55) * 0.06;
+
+        out.camAddX = MENU_CAM_ADD_X + breatheX;
+        out.camAddY = MENU_CAM_ADD_Y + breatheY;
+        out.camAddZ = MENU_CAM_ADD_Z + breatheZ;
+        out.lookAddY = MENU_LOOK_ADD_Y;
+        out.displayRadius = MENU_LIGHT_RADIUS;
+        out.fogNear = MENU_FOG_NEAR;
+        out.fogFar = MENU_FOG_FAR;
+        out.warmthBoost = 0.12;
+        out.hasYawOverride = true;
+        out.yawOverride = MENU_FACING;
+
         if (reducedMotion) {
+          clearMotes();
+          out.flickerOverride = 1.0;
+        } else {
+          renderMenuAshMotes(presElapsed, 1.0);
+        }
+
+        // Lưu lại toạ độ ống kính của sảnh để khi bấm 'Vào game' chuyển liền mạch sang 'gameIntro'.
+        menuExitCamX = out.camAddX;
+        menuExitCamY = out.camAddY;
+        menuExitCamZ = out.camAddZ;
+        menuExitLookY = out.lookAddY;
+        menuExitRadius = out.displayRadius;
+        menuExitElapsed = presElapsed;
+        lastLiveRadius = out.displayRadius;
+        lastNonZeroRadius = out.displayRadius;
+        break;
+      }
+
+      case 'gameIntro': {
+        if (introFromMenu) {
+          // Chuyển từ sảnh chính ('menu') vào trận:
+          // - Máy thường: camera đi liền mạch từ góc sảnh tới góc chơi chuẩn, không cắt cảnh, không mờ màn hình.
+          // - prefers-reduced-motion: tắt tro bay và tắt chuyển động camera, chỉ mờ dần vào cảnh chơi.
+          if (reducedMotion) {
+            clearMotes();
+            out.displayRadius = stateTargetR;
+            setVeilOpacity(1 - smoothstep(0.0, 0.88, progress));
+          } else {
+            const t = easeInOutCubic(progress);
+            const remain = 1 - t;
+            out.camAddX = menuExitCamX * remain;
+            out.camAddY = menuExitCamY * remain;
+            out.camAddZ = menuExitCamZ * remain;
+            out.lookAddY = menuExitLookY * remain;
+            out.displayRadius = menuExitRadius + (stateTargetR - menuExitRadius) * t;
+            out.fogNear = MENU_FOG_NEAR + (BASE_FOG_NEAR - MENU_FOG_NEAR) * t;
+            out.fogFar = MENU_FOG_FAR + (BASE_FOG_FAR - MENU_FOG_FAR) * t;
+            out.warmthBoost = 0.12 * remain;
+            out.hasYawOverride = true;
+            const targetFacing = state.player?.facing ?? 0;
+            out.yawOverride =
+              targetFacing + shortestAngleDelta(targetFacing, MENU_FACING) * remain;
+            setVeilOpacity(0);
+
+            const moteFade = 1 - smoothstep(0.0, 0.42, progress);
+            if (moteFade > 0.005) {
+              renderMenuAshMotes(menuExitElapsed + presElapsed, moteFade);
+            } else {
+              clearMotes();
+            }
+          }
+        } else if (reducedMotion) {
+          clearMotes();
           out.displayRadius = stateTargetR;
           setVeilOpacity(1 - smoothstep(0.0, 0.92, progress));
         } else {
+          clearMotes();
           const lift = 1 - easeOutCubic(progress);
           out.camAddX = 3.6 * lift;
           out.camAddY = 10.5 * lift;
@@ -597,8 +780,11 @@ export function createTransitionController(scene, camera) {
       }
 
       case 'roomIntro': {
-        // Mở vùng sáng mượt từ sát đèn (~0,6 m) tới state.lightRadius.
-        if (reducedMotion) {
+        // Mở vùng sáng mượt từ sát đèn (~0,6 m) tới state.lightRadius (riêng Phòng 1 ngay sau gameIntro giữ nguyên độ mở liền mạch).
+        if (roomIntroAfterGameIntro) {
+          out.displayRadius = capturedRadius + (stateTargetR - capturedRadius) * easeOutCubic(progress);
+          setVeilOpacity(0);
+        } else if (reducedMotion) {
           out.displayRadius = stateTargetR;
           setVeilOpacity(1 - smoothstep(0.0, 0.90, progress));
         } else {

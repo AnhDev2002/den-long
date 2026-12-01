@@ -163,7 +163,9 @@ export function createAudio(options = {}) {
 
   function refreshDucking() {
     if (!musicEngine) return;
-    if (lastPresentationPhase === 'bossVictory' || lastStatus === 'won') {
+    if (lastPresentationPhase === 'menu') {
+      musicEngine.setDuckMode('menu');
+    } else if (lastPresentationPhase === 'bossVictory' || lastStatus === 'won') {
       musicEngine.setDuckMode('victoryFade');
     } else if (lastStatus === 'lost') {
       musicEngine.setDuckMode('low');
@@ -249,6 +251,7 @@ export function createAudio(options = {}) {
         .then(() => {
           if (musicStarted && musicEngine) {
             musicEngine.switchTrack(desiredTrack);
+            refreshDucking();
             musicEngine.tickScheduler();
           }
         })
@@ -256,6 +259,7 @@ export function createAudio(options = {}) {
     }
     if (musicStarted && musicEngine) {
       musicEngine.switchTrack(desiredTrack);
+      refreshDucking();
     }
     return true;
   }
@@ -299,22 +303,38 @@ export function createAudio(options = {}) {
    */
   function update(state, presentation = null) {
     syncRunReset(state);
-    if (state && typeof state.status === 'string' && state.status !== lastStatus) {
-      lastStatus = state.status;
-      refreshDucking();
-    }
-    if (state?.room) {
-      desiredTrack = state.room.isBoss ? 'boss' : 'normal';
-    }
-
     const phase = presentation?.phase ?? null;
     const progress = Number.isFinite(presentation?.progress) ? presentation.progress : 0;
+
+    if (phase === 'menu') {
+      // Ở sảnh chính luôn dùng bản nhạc phòng thường dịu nhẹ, bất kể lượt trước dừng ở phòng Boss hay thua/thắng.
+      desiredTrack = 'normal';
+      musicStarted = true;
+    } else {
+      if (state && typeof state.status === 'string' && state.status !== lastStatus) {
+        lastStatus = state.status;
+        refreshDucking();
+      }
+      if (state?.room) {
+        desiredTrack = state.room.isBoss ? 'boss' : 'normal';
+      }
+    }
+
+    const prevPhase = lastPresentationPhase;
     const phaseChanged = phase !== lastPresentationPhase;
     if (phaseChanged) {
       lastPresentationPhase = phase;
       if (phase === 'defeat') {
         lastStatus = 'lost';
+      } else if (phase !== 'menu' && state && typeof state.status === 'string') {
+        lastStatus = state.status;
       }
+      if (musicStarted && musicEngine) {
+        musicEngine.switchTrack(desiredTrack);
+      }
+      refreshDucking();
+    } else if (phase === 'menu' && musicEngine && musicEngine.getActiveTrack() !== 'normal') {
+      musicEngine.switchTrack('normal');
       refreshDucking();
     }
 
@@ -334,7 +354,7 @@ export function createAudio(options = {}) {
 
     if (phaseChanged) {
       if (phase === 'roomIntro') {
-        if (acquireSlot('roomIntro', nowMs) > 0) {
+        if (prevPhase !== 'gameIntro' && acquireSlot('roomIntro', nowMs) > 0) {
           const delaySec = nowMs - lastUpgradeChosenMs < 140 ? 0.14 : 0;
           lastLanternOpenMs = nowMs;
           sfxBank.lanternOpen(delaySec);

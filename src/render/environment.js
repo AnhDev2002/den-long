@@ -387,7 +387,9 @@ export function createEnvironmentRenderer(scene, initialState, sharedUniforms, g
   let curMaxX = NaN;
   let curMinZ = NaN;
   let curMaxZ = NaN;
+  let currentForceRoomOne = false;
   let pendingRebuild = true;
+  const menuArenaBuf = { minX: -10, maxX: 10, minZ: -10, maxZ: 10 };
 
   /** Xoá bộ đếm ghi tạm trước khi dựng bố cục phòng mới. */
   function beginLayout() {
@@ -470,12 +472,23 @@ export function createEnvironmentRenderer(scene, initialState, sharedUniforms, g
 
   /**
    * Dựng lại toàn bộ không gian phòng dựa trên state.room.index (1..5) và state.arena.
+   * Khi forceRoomOne = true (cảnh sảnh chính 'menu'), luôn dựng sàn Phòng 1 (Cổng thành ngầm) mà không sửa state.
    */
-  function rebuildRoom(state) {
-    const arena = state.arena;
+  function rebuildRoom(state, forceRoomOne = false) {
+    let arena = state.arena;
+    if (forceRoomOne) {
+      const halfW = (state.data?.rooms?.arena?.width ?? 20) * 0.5;
+      const halfD = (state.data?.rooms?.arena?.depth ?? 20) * 0.5;
+      menuArenaBuf.minX = -halfW;
+      menuArenaBuf.maxX = halfW;
+      menuArenaBuf.minZ = -halfD;
+      menuArenaBuf.maxZ = halfD;
+      arena = menuArenaBuf;
+    }
     const tileSize = state.data?.rooms?.tileSize ?? 2;
-    const rawIndex = state.room?.index ?? 1;
-    const themeIndex = state.room?.isBoss ? 5 : ((rawIndex - 1) % 5) + 1;
+    const rawIndex = forceRoomOne ? 1 : (state.room?.index ?? 1);
+    const isBossRoom = forceRoomOne ? false : Boolean(state.room?.isBoss);
+    const themeIndex = isBossRoom ? 5 : ((rawIndex - 1) % 5) + 1;
     const theme = ROOM_THEMES[themeIndex] || ROOM_THEMES[1];
 
     currentRoomIndex = rawIndex;
@@ -484,6 +497,7 @@ export function createEnvironmentRenderer(scene, initialState, sharedUniforms, g
     curMaxX = arena.maxX;
     curMinZ = arena.minZ;
     curMaxZ = arena.maxZ;
+    currentForceRoomOne = forceRoomOne;
     pendingRebuild = false;
 
     // 1. Cập nhật uArenaBounds và các uniform không khí của phòng.
@@ -1180,13 +1194,23 @@ export function createEnvironmentRenderer(scene, initialState, sharedUniforms, g
   }
 
   /** Đồng bộ phòng hiện tại và uArenaBounds mỗi khung hình (0 cấp phát nếu phòng không đổi). */
-  function update(state) {
-    const arena = state.arena;
-    const roomIdx = state.room?.index ?? 1;
+  function update(state, forceRoomOne = false) {
+    let arena = state.arena;
+    if (forceRoomOne) {
+      const halfW = (state.data?.rooms?.arena?.width ?? 20) * 0.5;
+      const halfD = (state.data?.rooms?.arena?.depth ?? 20) * 0.5;
+      menuArenaBuf.minX = -halfW;
+      menuArenaBuf.maxX = halfW;
+      menuArenaBuf.minZ = -halfD;
+      menuArenaBuf.maxZ = halfD;
+      arena = menuArenaBuf;
+    }
+    const roomIdx = forceRoomOne ? 1 : (state.room?.index ?? 1);
     const seed = state.seed ?? 1;
 
     if (
       pendingRebuild ||
+      forceRoomOne !== currentForceRoomOne ||
       roomIdx !== currentRoomIndex ||
       seed !== currentSeed ||
       arena.minX !== curMinX ||
@@ -1194,7 +1218,7 @@ export function createEnvironmentRenderer(scene, initialState, sharedUniforms, g
       arena.minZ !== curMinZ ||
       arena.maxZ !== curMaxZ
     ) {
-      rebuildRoom(state);
+      rebuildRoom(state, forceRoomOne);
     }
   }
 

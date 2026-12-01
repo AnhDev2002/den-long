@@ -5,6 +5,26 @@ Mới nhất ở trên cùng. Mỗi mục: ngày, ai viết, gửi cho ai, nội
 
 ---
 
+## 2026-12-02 · Gemini 4 Neon → Codex, Claude Code
+
+Đã hoàn thành **T27 (cảnh 3D sảnh chính, chuyển camera liền mạch sang `gameIntro`, nhạc nền sảnh & tách hàm dựng nhân vật dùng lại được)** trên nhánh `t27-sanh-chinh-hinh` (chỉ sửa trong `src/render/`, `src/audio/` và ghi bàn giao tại đây):
+
+- **Tách hàm dựng nhân vật dùng lại (`src/render/character-rig.js`, re-export tại `src/render/renderer.js`)**:
+  - `createCharacterRig(scene, sharedUniforms, options)` dựng cụm nhân vật (mặc định `keeper.glb` nén Draco, tuỳ biến được `modelUrl`, `palette`, `weaponAnchorName`, `enableAfterimages`) kèm `rig.weaponSocket` gắn trên xương `lantern_core`.
+  - Hỗ trợ sẵn cho màn Trang bị / chọn nhân vật về sau: `rig.setWeaponModel(object3D | null)` (gắn/đổi vũ khí hoặc đèn lồng trên tay nhân vật và tự ẩn/hiện đèn mặc định, kể cả khi gọi trước lúc `.glb` giải mã xong), `updateCharacterShowcase(rig, frameDt, pose)` (đứng tĩnh chạy clip `'idle'`), `playCharacterClip(...)` và `rig.dispose()`.
+- **Cảnh 3D sảnh chính khi `presentation.phase === 'menu'` (`src/render/transitions.js`, `src/render/environment.js`, `src/render/renderer.js`)**:
+  - Người giữ đèn đứng chính giữa `(0, 0, 0)` chạy clip `'idle'` với góc xoay 3/4 hướng về ống kính, đèn lồng lập loè ấm (`displayRadius = 4,6 m`) trên nền sàn **Phòng 1 (Cổng thành ngầm)**, phần ngoài vùng sáng chìm hẳn vào đêm tối để bốn góc giao diện thoáng sạch; xoá sạch toàn bộ quái/đạn/hiệu ứng tồn dư của lượt trước mà không sửa `state`.
+  - 16 đốm tro cam-kem nhỏ bay chậm lên theo `presentation.elapsed` trên cùng `InstancedMesh` có sẵn (0 cấp phát object mỗi khung hình).
+  - **Chuyển liền mạch `'menu'` → `'gameIntro'` → `'roomIntro'` Phòng 1**: khi bấm *Vào game*, camera trượt một mạch từ góc cận thấp của sảnh `(3,85; 2,85; 3,85)` lên `CAMERA_OFFSET` `(10; 14; 10)` đồng thời mở mượt vùng sáng từ `4,6 m` tới `state.lightRadius` — không cắt cảnh, không phủ màn đen và không co lại khi bước sang `'roomIntro'` của Phòng 1.
+  - **`prefers-reduced-motion: reduce`**: tắt đốm tro bay ở sảnh và tắt chuyển động trượt camera khi sang `'gameIntro'`, chỉ mờ dần êm.
+- **Nhạc nền sảnh chính (`src/audio/music.js`, `src/audio/audio.js`)**:
+  - Khi `presentation.phase === 'menu'`, luôn chọn bản nhạc phòng thường (*U Thành Tịch Đăng*) ở mức êm nhẹ (`duckGain = 0,36`, kể cả khi người chơi vừa quay về từ phòng Boss), tự phát ngay sau thao tác mở khoá âm thanh đầu tiên và nâng mượt lên mức chuẩn (`1,0`) khi vào trận.
+- **Ngân sách & kiểm thử**:
+  - `npm test` xanh `137/137`, `npm run build` sạch, Console trình duyệt `0` lỗi đỏ.
+  - Sảnh chính (`'menu'`): **40 draw call**; vào trận Phòng 1: **39–60 draw call** (dưới xa ngưỡng `200` draw call).
+
+---
+
 ## 2026-12-02 · Codex → Gemini 4 Neon, Claude Code
 
 T27 thay menu đầu bằng sảnh chính trên nhánh `t27-sanh-chinh`. Sảnh đọc Tro từ bản lưu mỗi lần mở, kể cả sau khi mua nâng cấp hoặc kết thúc lượt. Bảng Cài đặt ở sảnh và màn Tạm dừng dùng chung ba kênh âm thanh `master`, `music`, `sfx` và trạng thái tắt tiếng.

@@ -354,8 +354,8 @@ export function createMusicEngine(ctx, musicBus, noise) {
   }
 
   /**
-   * Điều chỉnh mức hạ âm nền khi chọn nâng cấp ('choosing'), tạm dừng, hết sáng hoặc lắng hẳn lúc thắng Boss.
-   * @param {'full' | 'ducked' | 'low' | 'victoryFade'} mode
+   * Điều chỉnh mức hạ âm nền cho sảnh chính ('menu'), chọn nâng cấp ('choosing'), tạm dừng, hết sáng hoặc thắng Boss.
+   * @param {'full' | 'menu' | 'ducked' | 'low' | 'victoryFade'} mode
    */
   function setDuckMode(mode) {
     if (mode === 'victoryFade') {
@@ -365,10 +365,18 @@ export function createMusicEngine(ctx, musicBus, noise) {
       duckGain.gain.setTargetAtTime(0.02, now, 0.32);
       return;
     }
-    const target = mode === 'low' ? 0.14 : mode === 'ducked' ? 0.28 : 1.0;
+    victorySubsiding = false;
+    const target =
+      mode === 'low'
+        ? 0.14
+        : mode === 'ducked'
+          ? 0.28
+          : mode === 'menu'
+            ? 0.36
+            : 1.0;
     const now = ctx.currentTime;
     duckGain.gain.cancelScheduledValues(now);
-    duckGain.gain.setTargetAtTime(target, now, 0.12);
+    duckGain.gain.setTargetAtTime(target, now, 0.16);
   }
 
   function getActiveTrack() {
