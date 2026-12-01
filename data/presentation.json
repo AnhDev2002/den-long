@@ -1,0 +1,10 @@
+{
+  "gameIntro": 3,
+  "gameIntroRepeat": 1.5,
+  "roomIntro": 1.5,
+  "roomClear": 1.2,
+  "cardOutro": 1,
+  "bossVictory": 3.5,
+  "defeat": 1.5,
+  "skipAfter": 0.5
+}

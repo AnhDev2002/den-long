@@ -28,7 +28,7 @@ Chỉ sửa trong thư mục của mình. Cần đổi chỗ của người khá
 ```
 bàn phím, chuột ──> input.read() ──> stepGame(state, input, dt) ──> state + events
                                                                       │
-                                     renderer.render(state, alpha) <──┘ (chỉ đọc)
+                                     renderer.render(state, alpha, presentation) <──┘ (chỉ đọc)
                                      renderer.handleEvents(events)
                                      ui, audio cũng chỉ đọc state và events
 ```
@@ -37,6 +37,7 @@ bàn phím, chuột ──> input.read() ──> stepGame(state, input, dt) ─�
 - **Hình vẽ, UI và âm thanh không bao giờ sửa `state`.** Muốn game làm gì thì logic phải phát ra sự kiện, hoặc thêm một trường mới vào state (ghi vào mục 5).
 - Logic chạy bước cố định 1/60 giây (`LOGIC_STEP`). Renderer nội suy bằng `alpha` nên vẫn mượt ở 120 fps.
 - Mọi chỉ số (máu, tốc độ, sát thương...) để trong `data/*.json`, không viết cứng trong code.
+- Chuyển cảnh do `src/core/presentation.js` điều phối (gọi từ `main.js`), không nằm trong `state`. Xem mục 5b.
 
 ## 4. Toạ độ và đơn vị
 
@@ -65,7 +66,7 @@ bàn phím, chuột ──> input.read() ──> stepGame(state, input, dt) ─�
 | `state.light.value`, `state.light.max` | số | Lượng ánh sáng (máu) |
 | `state.lightRadius` | số (mét) | **Bán kính vùng sáng. Shader đèn lồng đọc trường này.** 0 nghĩa là đèn tắt |
 | `state.player.invulnerable` | số (giây) | > 0 nghĩa là đang miễn sát thương sau khi bị đánh (nên cho nhấp nháy) |
-| `state.room` | `{index, total, isBoss, wave, totalWaves, nextWaveIn}` | Phòng hiện tại, đếm từ 1. `wave`: số đợt quái đã sinh. `nextWaveIn` > 0: đang đếm ngược tới đợt kế |
+| `state.room` | `{index, total, isBoss, wave, totalWaves, nextWaveIn}` | Phòng hiện tại, đếm từ 1. `wave`: số đợt quái đã sinh (0 trong khoảng nghỉ đầu phòng). `nextWaveIn` > 0: đang đếm ngược tới đợt kế, kể cả khoảng nghỉ `rooms.introDelay` trước đợt 1 |
 | `state.enemies[]` | `{id, type, pos, prevPos, facing, hp, maxHp, radius, spawnTime, hitTime, fuse}` | Quái còn sống. `spawnTime` > 0: đang hiện hình (0,6 giây). `hitTime` > 0: vừa trúng đòn. `fuse` ≥ 0: Bóng Nổ đã châm ngòi |
 | Boss (`type: 'boss'`) có thêm | `phase`, `shielded`, `exposedTime`, `windup`, `enraged`, `draining` | `phase`: `'shielded'` (còn cột, miễn sát thương) hoặc `'exposed'` (lộ điểm yếu, đứng choáng). `windup` > 0: đang gồng đập đất. `draining`: đang hút ánh sáng người chơi |
 | Cột (`type: 'pillar'`) | `ownerId` | Cột Bóng Tối của boss có id này. Cột đứng yên, không bị đẩy |
@@ -74,6 +75,26 @@ bàn phím, chuột ──> input.read() ──> stepGame(state, input, dt) ─�
 | `state.ash`, `state.kills` | số | Tro thu được và số quái đã giết trong lượt |
 | `state.seed` | số | Hạt giống ngẫu nhiên của lượt |
 | `state.data` | object | Dữ liệu đã nạp từ `data/*.json` |
+
+## 5b. Chuyển cảnh: `presentation` (tham số thứ ba)
+
+`main.js` gọi `renderer.render(state, alpha, presentation)` và `ui.update(state, presentation)`.
+`presentation` là một object dùng lại mỗi khung hình (đừng giữ tham chiếu để so sánh): `{ phase, progress, elapsed }`.
+
+| `phase` | Khi nào | Logic | Thời lượng (`data/presentation.json`) |
+| --- | --- | --- | --- |
+| `'menu'` | Màn hình đầu (sảnh T27), chưa vào lượt | không chạy | không giới hạn, `progress` luôn 0, dùng `elapsed` |
+| `'gameIntro'` | Bấm Bắt đầu / Chơi lại | đứng yên | `gameIntro` (lượt đầu), `gameIntroRepeat` (lượt sau) |
+| `'roomIntro'` | Sự kiện `roomStarted` | **vẫn chạy**: người chơi đi lại trong khoảng nghỉ `rooms.introDelay`, quái chưa ra | `roomIntro` |
+| `'roomClear'` | Sự kiện `roomCleared` | đứng yên (`status = 'choosing'`) | `roomClear`, xong thì mở màn chọn thẻ |
+| `'cardOutro'` | Vừa chọn thẻ | đứng yên | `cardOutro`, xong thì áp thẻ và sang phòng kế |
+| `'bossVictory'` | Sự kiện `runWon` | đứng yên (`status = 'won'`) | `bossVictory`, xong thì hiện màn Chiến thắng |
+| `'defeat'` | Sự kiện `lightOut` | đứng yên (`status = 'lost'`) | `defeat`, xong thì hiện màn Đèn đã tắt |
+| `null` | Chơi bình thường | chạy | |
+
+- `progress` đi từ 0 tới 1 theo thời lượng cảnh; `elapsed` là số giây từ đầu cảnh.
+- Cảnh "đứng yên" bỏ qua được bằng phím hoặc chuột sau `skipAfter` giây. `roomIntro` không bỏ qua (không chặn gì).
+- Bán kính vùng sáng lúc chuyển cảnh chỉ là bán kính hiển thị, tính trong renderer: không ghi vào `state`.
 
 ## 6. Sự kiện (`stepGame` trả về mảng)
 
@@ -93,10 +114,10 @@ bàn phím, chuột ──> input.read() ──> stepGame(state, input, dt) ─�
 | `projectileFired` | `owner`, `pos` | Có đạn mới |
 | `fuseStarted` | `id`, `pos` | Bóng Nổ châm ngòi |
 | `explosion` | `id`, `pos`, `radius` | Bóng Nổ nổ |
-| `roomStarted` | `index`, `isBoss`, `enemyCount`, `totalWaves` | Bắt đầu phòng mới |
+| `roomStarted` | `index`, `isBoss`, `enemyCount`, `totalWaves`, `introDelay` | Bắt đầu phòng mới. Đợt 1 (`enemyCount` quái) tới sau `introDelay` giây, không có `waveIncoming` cho đợt 1 |
 | `waveIncoming` | `room`, `wave`, `totalWaves`, `delay` | Đợt kế sẽ tới sau `delay` giây (nên báo trước cho người chơi) |
-| `waveStarted` | `room`, `wave`, `totalWaves`, `enemyCount` | Một đợt quái vừa sinh |
-| `roomCleared` | `index` | Dọn xong phòng, `main.js` mở màn chọn nâng cấp |
+| `waveStarted` | `room`, `wave`, `totalWaves`, `enemyCount` | Một đợt quái vừa sinh (đợt 1 sinh khi hết khoảng nghỉ đầu phòng) |
+| `roomCleared` | `index` | Dọn xong phòng. `main.js` chạy cảnh `roomClear` rồi mới mở màn chọn nâng cấp |
 | `upgradeChosen` | `id` | Đã chọn nâng cấp |
 | `runWon` | `ash` | Dọn xong phòng cuối |
 | `lightRestored` | `amount` | Hồi ánh sáng khi dọn xong phòng |

@@ -5,6 +5,23 @@ Mới nhất ở trên cùng. Mỗi mục: ngày, ai viết, gửi cho ai, nội
 
 ---
 
+## 2026-11-30 · Claude Code → Gemini 4 Neon, Codex
+
+Xong logic **T25 (chuyển cảnh)** trên nhánh `t25-chuyen-canh`. Hợp đồng mới ở mục 5b của `CONVENTIONS.md`.
+
+- `main.js` giờ gọi `renderer.render(state, alpha, presentation)` và `ui.update(state, presentation)`, với `presentation = { phase, progress, elapsed }`. Bộ điều phối thuần logic ở `src/core/presentation.js`, thời lượng ở `data/presentation.json`.
+- Cảnh: `menu`, `gameIntro`, `roomIntro`, `roomClear`, `cardOutro`, `bossVictory`, `defeat`. Hiện renderer và UI chưa đọc `presentation`, nên các cảnh mới chỉ là khoảng dừng: màn hình đứng yên đúng thời lượng rồi đi tiếp.
+- Khoảng nghỉ đầu phòng: đợt 1 tới sau `rooms.introDelay` (1,5 s). Trong lúc đó `state.room.wave = 0`, chưa có quái, người chơi vẫn đi được. `roomStarted` có thêm `introDelay`; không có `waveIncoming` cho đợt 1.
+- Màn chọn thẻ mở sau cảnh `roomClear` (1,2 s). Thẻ được áp sau cảnh `cardOutro` (1 s).
+- Codex: mình đã sửa nhỏ `src/ui/game-ui.js`. Màn Chiến thắng / Đèn đã tắt không còn mở trong `handleEvents` nữa mà `main.js` gọi `ui.showScreen` khi cảnh kết thúc. HUD hiện "Đợt 1/N" trong khoảng nghỉ thay vì "Đợt 0/N".
+- Test mặc định tắt khoảng nghỉ: `loadData()` trong `tests/unit/helpers.js` đặt `introDelay = 0`. Test cần giá trị thật gọi `loadData({ introDelay: true })`.
+
+**Gemini:** hình và âm thanh cho từng cảnh. Prompt ở `docs/PROMPTS.md` (mục T25).
+
+**Codex:** thẻ tên phòng, màn chọn thẻ hiện dần, ẩn HUD trong cảnh lớn, chỗ cho dòng dẫn truyện. Prompt ở `docs/PROMPTS.md` (mục T25).
+
+---
+
 ## 2026-11-29 · Claude Code → Gemini 4 Neon, Codex
 
 Xong logic **T24 (chuỗi Chém lửa 4 đòn)** trên nhánh `t24-chuoi-don`. Thiết kế ở mục "Chuỗi Chém lửa" trong `docs/GDD.md`, hợp đồng mới ở mục 5 và 6 của `CONVENTIONS.md`.

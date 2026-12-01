@@ -60,19 +60,22 @@ function spawnWave(state, spawns) {
 }
 
 /**
- * Bắt đầu phòng số index: đặt người chơi giữa phòng, xoá đạn, sinh đợt quái đầu tiên.
+ * Bắt đầu phòng số index: đặt người chơi giữa phòng, xoá đạn.
+ * Đợt quái đầu đến sau rooms.introDelay giây (khoảng nghỉ để người chơi định hướng);
+ * introDelay = 0 thì sinh ngay.
  * @returns {object[]} Sự kiện.
  */
 export function startRoom(state, index) {
   const { rooms } = state.data;
   const waves = roomWaves(rooms, index);
+  const introDelay = Math.max(0, rooms.introDelay ?? 0);
   state.room = {
     index,
     total: rooms.roomsPerRun,
     isBoss: index === rooms.bossRoom,
     wave: 0, // số đợt đã sinh
     totalWaves: waves.length,
-    nextWaveIn: -1, // > 0: đang đếm ngược tới đợt kế
+    nextWaveIn: -1, // > 0: đang đếm ngược tới đợt kế (cả khoảng nghỉ đầu phòng)
   };
   state.player.pos.x = state.player.prevPos.x = 0;
   state.player.pos.z = state.player.prevPos.z = 0;
@@ -80,15 +83,18 @@ export function startRoom(state, index) {
   state.projectiles = [];
   state.hazards = [];
 
-  const events = [];
-  if (waves.length > 0) {
-    state.room.wave = 1;
-    const enemyCount = spawnWave(state, waves[0]);
-    events.push({ type: 'roomStarted', index, isBoss: state.room.isBoss, enemyCount, totalWaves: waves.length });
-    events.push({ type: 'waveStarted', room: index, wave: 1, totalWaves: waves.length, enemyCount });
-  } else {
-    events.push({ type: 'roomStarted', index, isBoss: state.room.isBoss, enemyCount: 0, totalWaves: 0 });
+  const firstCount = waves.length > 0 ? Object.values(waves[0]).reduce((a, n) => a + n, 0) : 0;
+  const events = [
+    { type: 'roomStarted', index, isBoss: state.room.isBoss, enemyCount: firstCount, totalWaves: waves.length, introDelay },
+  ];
+  if (waves.length === 0) return events;
+  if (introDelay > 0) {
+    state.room.nextWaveIn = introDelay;
+    return events;
   }
+  state.room.wave = 1;
+  const enemyCount = spawnWave(state, waves[0]);
+  events.push({ type: 'waveStarted', room: index, wave: 1, totalWaves: waves.length, enemyCount });
   return events;
 }
 
