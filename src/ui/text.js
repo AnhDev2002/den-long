@@ -24,6 +24,19 @@ export const TEXT = Object.freeze({
 
   skills: SKILLS,
 
+  lobby: Object.freeze({
+    upgrades: 'Nâng cấp', equipment: 'Trang bị', shop: 'Cửa hàng', soon: 'Sắp có',
+    map: 'Thành phố ngầm', play: 'Vào game', back: 'Về sảnh',
+    previous: '‹', next: '›', gear: '⚙',
+  }),
+  settings: Object.freeze({
+    title: 'Cài đặt', master: 'Âm lượng tổng', music: 'Nhạc', sfx: 'Hiệu ứng',
+    mute: 'Tắt tiếng', close: 'Đóng',
+  }),
+  keys: Object.freeze({
+    move: 'WASD / ↑↓←→', attack: 'Chuột trái', burst: 'Chuột phải', dash: 'Shift', pause: 'P',
+  }),
+
   // Phải khớp trường name trong data/enemies.json (có test kiểm tra).
   enemies: Object.freeze({
     crawler: 'Bóng Bò', // cận chiến
