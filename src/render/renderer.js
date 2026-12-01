@@ -8,6 +8,8 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { CAMERA_OFFSET } from '../core/constants.js';
 import { createEnemyRenderer } from './enemies.js';
 import { createEnvironmentRenderer } from './environment.js';
+import { createTransitionController } from './transitions.js';
+import { notifyPresentationAudio } from '../audio/transition-bridge.js';
 import {
   PALETTE,
   createLanternUniforms,
@@ -83,6 +85,9 @@ export function createRenderer(canvas, initialState) {
 
   // Hệ thống dựng 5 phòng môi trường thành phố ngầm bằng InstancedMesh (T10).
   const environmentRenderer = createEnvironmentRenderer(scene, initialState, sharedUniforms, getGltfLoader());
+
+  // Bộ điều khiển chuyển cảnh ống kính đèn lồng, đốm tro lửa và dòng sáng đại điện (T25).
+  const transitionCtrl = createTransitionController(scene, camera);
 
   // Trạng thái rung camera nhẹ (dùng cho Thôn Đăng Ma đập đất, Bạo Ảnh nổ, Bùng sáng).
   const camShake = { timer: 0, duration: 0.3, amp: 0 };
@@ -215,18 +220,25 @@ export function createRenderer(canvas, initialState) {
     }
     environmentRenderer.handleEvents(events);
     enemyRenderer.handleEvents(events, slashAnim.direction);
+    transitionCtrl.handleEvents(events);
   }
 
   /**
    * @param {ReturnType<import('../core/game.js').createGame>} state
    * @param {number} alpha Tỉ lệ nội suy giữa bước logic trước và bước hiện tại.
+   * @param {{ phase: string | null, progress: number } | null} [presentation] Trạng thái chuyển cảnh (chỉ đọc).
    */
-  function render(state, alpha) {
+  function render(state, alpha, presentation = null) {
+    notifyPresentationAudio(state, presentation);
+
     const nowMs = performance.now();
     const rawDt = (nowMs - lastFrameMs) * 0.001;
     lastFrameMs = nowMs;
     const frameDt = rawDt > 0 ? Math.min(rawDt, MAX_FRAME_DT) : 0;
-    elapsedTime += frameDt;
+
+    const timing = transitionCtrl.stepTiming(state, presentation, frameDt);
+    const simDt = state.hitStop > 0 ? 0 : frameDt * timing.timeScale;
+    elapsedTime += simDt;
 
     // 1. Nội suy vị trí và hướng nhân vật.
     const p = state.player;
@@ -249,8 +261,8 @@ export function createRenderer(canvas, initialState) {
     burstSpentThisFrame = false;
 
     // 2. Chọn và cập nhật animation + co giãn (squash & stretch) + vệt bóng mờ Ảnh Bộ.
-    updatePlayerAnimation(playerRig, state, frameDt, x, z);
-    updateDashAfterimages(playerRig, frameDt);
+    updatePlayerAnimation(playerRig, state, simDt, x, z, timing.forceDeathClip);
+    updateDashAfterimages(playerRig, simDt);
 
     // Nhấp nháy riêng phần THÂN nhân vật khi miễn sát thương sau khi trúng đòn; lõi lửa đèn lồng luôn hiện!
     const bodyVisible =
@@ -268,7 +280,7 @@ export function createRenderer(canvas, initialState) {
     // Giữ độ cao nguồn sáng tối thiểu để góc chiếu toon 3 bậc trên tường/sàn luôn rõ nét.
     effectiveLightPos.set(lanternWorldPos.x, Math.max(0.68, lanternWorldPos.y), lanternWorldPos.z);
 
-    // 3. Làm mượt bán kính vùng sáng theo state.lightRadius (mét), không nhảy đột ngột.
+    // 3. Làm mượt bán kính vùng sáng gameplay theo state.lightRadius (chỉ tính nội bộ, không ghi vào state).
     const targetRadius = Math.max(0, state.lightRadius);
     const smoothFactor = 1 - Math.exp(-RADIUS_SMOOTH_SPEED * frameDt);
     smoothedRadius += (targetRadius - smoothedRadius) * smoothFactor;
@@ -276,23 +288,45 @@ export function createRenderer(canvas, initialState) {
       smoothedRadius = targetRadius;
     }
 
-    // 4. Hiệu ứng lửa lập loè nhẹ theo thời gian.
-    const aliveScale = Math.min(1, smoothedRadius / 0.6);
+    // Tính bán kính HIỂN THỊ và hạt chuyển cảnh từ presentation = { phase, progress }.
+    const tr = transitionCtrl.update(
+      state,
+      presentation,
+      elapsedTime,
+      x,
+      z,
+      lanternWorldPos,
+      smoothedRadius,
+    );
+    const displayRadius = tr.hasOverride ? tr.displayRadius : smoothedRadius;
+    if (
+      tr.hasOverride &&
+      (tr.phase === 'gameIntro' || tr.phase === 'roomIntro' || tr.phase === 'roomClear')
+    ) {
+      smoothedRadius = displayRadius;
+    }
+
+    // 4. Hiệu ứng lửa lập loè nhẹ theo thời gian (hoặc lập loè cạn bấc khi 'defeat').
+    const aliveScale = Math.min(1, displayRadius / 0.6) * tr.flameVisibility;
     computeFlicker(elapsedTime, aliveScale, flickerOut);
+    const activeFlicker = tr.flickerOverride >= 0 ? tr.flickerOverride : flickerOut.intensity;
 
     sharedUniforms.uTime.value = elapsedTime;
     sharedUniforms.uLightPos.value.copy(effectiveLightPos);
-    sharedUniforms.uLightRadius.value = smoothedRadius * flickerOut.radiusFactor;
-    sharedUniforms.uFlicker.value = flickerOut.intensity;
-    applyFlameColor(sharedUniforms.uLightColor.value, flickerOut.warmth);
+    sharedUniforms.uLightRadius.value =
+      displayRadius * (tr.flickerOverride >= 0 ? 1.0 : flickerOut.radiusFactor);
+    sharedUniforms.uFlicker.value = activeFlicker;
+    sharedUniforms.uFogNear.value = tr.fogNear;
+    sharedUniforms.uFogFar.value = tr.fogFar;
+    applyFlameColor(sharedUniforms.uLightColor.value, Math.min(1, flickerOut.warmth + tr.warmthBoost));
     environmentRenderer.update(state);
 
     // Cập nhật quái, Boss, đạn, ô lửa, khói tan biến và hiệu ứng sau khi uLightPos đã cập nhật.
-    enemyRenderer.update(state, alpha, frameDt, elapsedTime);
+    enemyRenderer.update(state, alpha, simDt, elapsedTime);
 
     // 5. Vệt lửa Hỏa Trảm uốn cong theo chiều chém trái/phải.
     if (slashAnim.active) {
-      slashAnim.age += frameDt;
+      slashAnim.age += simDt;
       const swingDur = Math.min(0.27, (state.data?.player?.attack?.cooldown ?? 0.35) * 0.80);
       const phase = slashAnim.age / Math.max(0.16, swingDur);
       if (phase >= 1) {
@@ -336,7 +370,7 @@ export function createRenderer(canvas, initialState) {
       sharedUniforms.uBurstIntensity.value = 0;
     }
 
-    // 7. Camera nhìn chéo 45 độ bám theo nhân vật + rung nhẹ tắt dần khi Boss đập đất / nổ.
+    // 7. Camera nhìn chéo 45 độ bám theo nhân vật (+ hạ từ trên cao lúc 'gameIntro' + rung nhẹ khi nổ/đập đất).
     let shakeX = 0;
     let shakeY = 0;
     let shakeZ = 0;
@@ -344,16 +378,16 @@ export function createRenderer(canvas, initialState) {
       camShake.timer = Math.max(0, camShake.timer - frameDt);
       const decay = camShake.timer / Math.max(0.01, camShake.duration);
       const curAmp = camShake.amp * decay * decay;
-      shakeX = Math.sin(elapsedTime * 52.0) * curAmp;
-      shakeY = Math.cos(elapsedTime * 67.0) * curAmp * 0.75;
-      shakeZ = Math.sin(elapsedTime * 43.0 + 1.4) * curAmp;
+      shakeX = Math.sin(nowMs * 0.052) * curAmp;
+      shakeY = Math.cos(nowMs * 0.067) * curAmp * 0.75;
+      shakeZ = Math.sin(nowMs * 0.043 + 1.4) * curAmp;
     }
 
-    lookTarget.set(x + shakeX * 0.6, 0.5 + shakeY * 0.5, z + shakeZ * 0.6);
+    lookTarget.set(x + shakeX * 0.6, 0.5 + tr.lookAddY + shakeY * 0.5, z + shakeZ * 0.6);
     camera.position.set(
-      x + CAMERA_OFFSET.x + shakeX,
-      CAMERA_OFFSET.y + shakeY,
-      z + CAMERA_OFFSET.z + shakeZ,
+      x + CAMERA_OFFSET.x + tr.camAddX + shakeX,
+      CAMERA_OFFSET.y + tr.camAddY + shakeY,
+      z + CAMERA_OFFSET.z + tr.camAddZ + shakeZ,
     );
     camera.lookAt(lookTarget);
 
@@ -361,12 +395,13 @@ export function createRenderer(canvas, initialState) {
     toCamVec.subVectors(camera.position, lanternWorldPos).normalize();
     playerRig.halo.position.copy(lanternWorldPos).addScaledVector(toCamVec, 0.22);
     playerRig.halo.quaternion.copy(camera.quaternion);
-    const haloScale = (1.08 + flickerOut.intensity * 0.24) * aliveScale;
+    const haloScale = (1.08 + activeFlicker * 0.24) * aliveScale;
     playerRig.halo.scale.set(haloScale, haloScale, 1);
     playerRig.halo.visible = aliveScale > 0.01;
 
-    // Ẩn nhẹ bóng tiếp xúc khi đèn đã tắt hoàn toàn.
+    // Ẩn nhẹ bóng tiếp xúc và hạ độ tự sáng mắt nhân vật khi đèn đã tắt hoàn toàn.
     playerRig.shadowMesh.visible = aliveScale > 0.01;
+    playerRig.eyeMat.uniforms.uEmissiveIntensity.value = 0.95 * aliveScale;
 
     renderer.render(scene, camera);
   }
@@ -461,6 +496,7 @@ function buildPlayerRig(scene, sharedUniforms, charOutlineMat, cageOutlineMat) {
     shadowMesh,
     fallbackAnchor,
     lanternBone: null,
+    eyeMat,
     bodyBlinkMeshes: [],
     halo,
     dashGhosts,
@@ -639,7 +675,7 @@ function playClip(rig, nextName, fadeDuration, forceRestart) {
 /**
  * Chọn animation theo state.player + áp dụng nguyên tắc co giãn (squash & stretch) cho Ảnh Bộ / Hỏa Trảm.
  */
-function updatePlayerAnimation(rig, state, frameDt, worldX, worldZ) {
+function updatePlayerAnimation(rig, state, frameDt, worldX, worldZ, forceDeathClip = false) {
   const p = state.player;
   rig.attackHoldTimer = Math.max(0, rig.attackHoldTimer - frameDt);
   rig.dashHoldTimer = Math.max(0, rig.dashHoldTimer - frameDt);
@@ -703,8 +739,8 @@ function updatePlayerAnimation(rig, state, frameDt, worldX, worldZ) {
 
   if (!rig.mixer) return;
 
-  // 1. Thua cuộc (hết ánh sáng) -> death.
-  if (state.status === 'lost') {
+  // 1. Thua cuộc (hết ánh sáng hoặc đang ở pha chuyển cảnh 'defeat') -> death.
+  if (state.status === 'lost' || forceDeathClip) {
     rig.pendingHitRestart = false;
     if (rig.actions.death) {
       rig.actions.death.timeScale = 1.0;

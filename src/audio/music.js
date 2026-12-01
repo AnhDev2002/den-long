@@ -220,6 +220,7 @@ export function createMusicEngine(ctx, musicBus, noise) {
   let normalWeight = 0;
   let bossWeight = 0;
   let fadeDoneAt = 0;
+  let victorySubsiding = false;
 
   // Trạng thái bộ đếm bước nhịp của 2 bản nhạc để lặp vòng mượt tuyệt đối.
   const NORMAL_STEP_SEC = 0.26; // ~57 BPM 16th/8th chậm rãi u huyền
@@ -271,8 +272,10 @@ export function createMusicEngine(ctx, musicBus, noise) {
     const now = ctx.currentTime;
     const horizon = now + LOOKAHEAD_SEC;
 
-    const playNormal = activeTrack === 'normal' || (normalWeight > 0 && now < fadeDoneAt);
-    const playBoss = activeTrack === 'boss' || (bossWeight > 0 && now < fadeDoneAt);
+    const playNormal =
+      !victorySubsiding && (activeTrack === 'normal' || (normalWeight > 0 && now < fadeDoneAt));
+    const playBoss =
+      !victorySubsiding && (activeTrack === 'boss' || (bossWeight > 0 && now < fadeDoneAt));
 
     if (playNormal) {
       if (nextNormalTime < now - 0.05) nextNormalTime = now + 0.02;
@@ -306,6 +309,7 @@ export function createMusicEngine(ctx, musicBus, noise) {
    * @param {'normal' | 'boss'} targetTrack
    */
   function switchTrack(targetTrack) {
+    victorySubsiding = false;
     ensureTimer();
     if (activeTrack === targetTrack) {
       tickScheduler();
@@ -350,10 +354,17 @@ export function createMusicEngine(ctx, musicBus, noise) {
   }
 
   /**
-   * Điều chỉnh mức hạ âm nền khi chọn nâng cấp ('choosing'), tạm dừng hoặc hết sáng.
-   * @param {'full' | 'ducked' | 'low'} mode
+   * Điều chỉnh mức hạ âm nền khi chọn nâng cấp ('choosing'), tạm dừng, hết sáng hoặc lắng hẳn lúc thắng Boss.
+   * @param {'full' | 'ducked' | 'low' | 'victoryFade'} mode
    */
   function setDuckMode(mode) {
+    if (mode === 'victoryFade') {
+      victorySubsiding = true;
+      const now = ctx.currentTime;
+      duckGain.gain.cancelScheduledValues(now);
+      duckGain.gain.setTargetAtTime(0.02, now, 0.32);
+      return;
+    }
     const target = mode === 'low' ? 0.14 : mode === 'ducked' ? 0.28 : 1.0;
     const now = ctx.currentTime;
     duckGain.gain.cancelScheduledValues(now);
