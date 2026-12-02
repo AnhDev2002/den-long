@@ -79,11 +79,11 @@ bàn phím, chuột ──> input.read() ──> stepGame(state, input, dt) ─�
 ## 5b. Chuyển cảnh: `presentation` (tham số thứ ba)
 
 `main.js` gọi `renderer.render(state, alpha, presentation)` và `ui.update(state, presentation)`.
-`presentation` là một object dùng lại mỗi khung hình (đừng giữ tham chiếu để so sánh): `{ phase, progress, elapsed }`.
+`presentation` là một object dùng lại mỗi khung hình (đừng giữ tham chiếu để so sánh): `{ phase, progress, elapsed, cycle }`.
 
 | `phase` | Khi nào | Logic | Thời lượng (`data/presentation.json`) |
 | --- | --- | --- | --- |
-| `'menu'` | Màn hình đầu (sảnh T27), chưa vào lượt | không chạy | không giới hạn, `progress` luôn 0, dùng `elapsed` |
+| `'menu'` | Màn hình đầu (sảnh T27), chưa vào lượt | không chạy | không giới hạn, `progress` luôn 0, dùng `cycle` (hoặc `elapsed`) |
 | `'gameIntro'` | Bấm Bắt đầu / Chơi lại | đứng yên | `gameIntro` (lượt đầu), `gameIntroRepeat` (lượt sau) |
 | `'roomIntro'` | Sự kiện `roomStarted` | **vẫn chạy**: người chơi đi lại trong khoảng nghỉ `rooms.introDelay`, quái chưa ra | `roomIntro` |
 | `'roomClear'` | Sự kiện `roomCleared` | đứng yên (`status = 'choosing'`) | `roomClear`, xong thì mở màn chọn thẻ |
@@ -93,6 +93,7 @@ bàn phím, chuột ──> input.read() ──> stepGame(state, input, dt) ─�
 | `null` | Chơi bình thường | chạy | |
 
 - `progress` đi từ 0 tới 1 theo thời lượng cảnh; `elapsed` là số giây từ đầu cảnh.
+- `cycle` (T28) đi từ 0 tới 1 rồi lặp lại mỗi `menuCycle` giây (`data/presentation.json`, hiện 8 s), chỉ khi `phase === 'menu'`; ngoài sảnh luôn 0. Mọi chuyển động lặp ở sảnh (hoạt ảnh nhân vật, ngọn lửa, quầng sáng nút Vào game, tiếng lửa) đọc chung số này để khớp nhịp, không tự đếm giờ riêng. Đỉnh chu kỳ (lửa sáng nhất) ở `cycle ≈ 0,5`. Mỗi lần về sảnh, `cycle` bắt đầu lại từ 0.
 - Cảnh "đứng yên" bỏ qua được bằng phím hoặc chuột sau `skipAfter` giây. `roomIntro` không bỏ qua (không chặn gì).
 - Bán kính vùng sáng lúc chuyển cảnh chỉ là bán kính hiển thị, tính trong renderer: không ghi vào `state`.
 

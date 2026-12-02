@@ -4,6 +4,7 @@ import {
   BLOCKING_PHASES,
   createDirector,
   isBlocking,
+  menuCycle,
   phaseForEvents,
   readPresentation,
   skipPhase,
@@ -79,7 +80,7 @@ test('không bỏ qua được cảnh không chặn', () => {
 
 test('readPresentation ghi vào object dùng lại, progress 0..1', () => {
   const d = createDirector(config);
-  const out = { phase: null, progress: 0, elapsed: 0 };
+  const out = { phase: null, progress: 0, elapsed: 0, cycle: 0 };
   startPhase(d, 'roomClear');
   stepDirector(d, config.roomClear / 2);
   assert.equal(readPresentation(d, out), out);
@@ -100,4 +101,40 @@ test('phaseForEvents: thắng / thua ưu tiên hơn dọn phòng và vào phòng
   assert.equal(phaseForEvents([{ type: 'upgradeChosen' }, { type: 'roomStarted' }]), 'roomIntro');
   assert.equal(phaseForEvents([{ type: 'attack' }]), null);
   assert.equal(phaseForEvents([]), null);
+});
+
+test('sảnh: cycle đi từ 0 tới 1 trong menuCycle giây rồi lặp lại', () => {
+  const d = createDirector(config);
+  const period = config.menuCycle;
+  assert.ok(period > 0);
+  startPhase(d, 'menu');
+  assert.equal(menuCycle(d), 0);
+  stepDirector(d, period / 4);
+  assert.ok(near(menuCycle(d), 0.25));
+  stepDirector(d, period / 2);
+  assert.ok(near(menuCycle(d), 0.75));
+  stepDirector(d, period / 2);
+  assert.ok(near(menuCycle(d), 0.25), 'qua hết một chu kỳ thì quay lại');
+  const out = readPresentation(d, { phase: null, progress: 0, elapsed: 0, cycle: 0 });
+  assert.ok(near(out.cycle, 0.25));
+  assert.ok(near(out.elapsed, period * 1.25));
+});
+
+test('sảnh: cycle luôn trong [0, 1) sau nhiều phút', () => {
+  const d = createDirector(config);
+  startPhase(d, 'menu');
+  for (let i = 0; i < 60 * 600; i++) {
+    stepDirector(d, DT);
+    const c = menuCycle(d);
+    if (c < 0 || c >= 1) assert.fail(`cycle = ${c}`);
+  }
+});
+
+test('ngoài sảnh cycle là 0', () => {
+  const d = createDirector(config);
+  startPhase(d, 'gameIntro');
+  stepDirector(d, 1);
+  assert.equal(menuCycle(d), 0);
+  startPhase(d, null);
+  assert.equal(menuCycle(d), 0);
 });

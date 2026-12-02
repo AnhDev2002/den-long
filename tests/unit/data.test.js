@@ -85,4 +85,5 @@ test('rooms.introDelay và data/presentation.json hợp lệ', () => {
     assert.ok(p[key] > 0 && p[key] <= 6, key);
   }
   assert.ok(p.skipAfter >= 0 && p.skipAfter < p.roomClear);
+  assert.ok(p.menuCycle >= 2 && p.menuCycle <= 30, 'menuCycle: chu kỳ hoạt ảnh sảnh, giây');
 });

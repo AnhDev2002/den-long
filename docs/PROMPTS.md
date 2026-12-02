@@ -173,3 +173,81 @@ Hợp đồng: ui.update(state, presentation), presentation = { phase, progress,
 6. prefers-reduced-motion: chỉ mờ dần, không có thẻ hiện lần lượt.
 Không sửa state. npm test phải xanh. Commit với thông điệp bắt đầu bằng "T25:".
 ```
+
+## Gemini 4 Neon: T28 hoạt ảnh sảnh và bộ biểu tượng
+
+```
+Đọc CONVENTIONS.md (mục 5b), docs/GDD.md và docs/HANDOFF.md trước.
+Làm việc T28 trên nhánh t28-sanh-hinh, chỉ sửa trong src/render/, src/audio/, assets/
+và ghi bàn giao vào docs/HANDOFF.md.
+
+Bối cảnh: sảnh chính (presentation.phase === 'menu') cần một hoạt ảnh lặp nhẹ nhàng của nhân vật
+cơ bản Người giữ đèn, và một bộ biểu tượng cho các nút giao diện. Phong cách chung của game:
+đêm tối, đèn lồng cam ấm, kem, vàng đồng; không loè loẹt, không chớp trắng.
+
+Việc 1: hoạt ảnh sảnh
+- Thêm clip 'lobby_loop' vào assets/models/player/keeper.glb, làm cùng cách các clip cũ.
+  Giữ nguyên các clip đang có (idle, run, attack, attack_alt, dash, hit, death).
+- Động tác (một chu kỳ): nhân vật chậm rãi nâng đèn lồng lên ngang mặt, tay kia khum lại che
+  ngọn lửa, ngọn lửa bùng sáng nhẹ, rồi hạ đèn về tư thế ban đầu. Áo choàng và đèn đung đưa theo
+  quán tính. Chậm, mềm, không giật; khung đầu và khung cuối trùng nhau để lặp liền mạch.
+- Độ dài clip đúng bằng data/presentation.json > menuCycle (8 giây).
+- Đồng bộ theo presentation.cycle (0..1): đặt thời gian clip = cycle × độ dài clip mỗi khung,
+  không tự cộng dồn thời gian, để luôn khớp nhịp với giao diện.
+- Ngọn lửa và vùng sáng ở sảnh sáng nhất khi cycle ≈ 0,5 (lúc che lửa), lệch tối đa khoảng 15%.
+- Âm thanh (tuỳ chọn): một tiếng lửa bùng rất nhẹ khi cycle ≈ 0,5, nhỏ hơn nhạc sảnh.
+- prefers-reduced-motion: giữ clip 'idle', chỉ để ngọn lửa sáng tối nhẹ theo cycle.
+- Không cấp phát object mỗi khung hình. Sảnh dưới 60 draw call.
+
+Việc 2: bộ biểu tượng SVG cho giao diện, đặt ở assets/ui/icons/
+- Tên file: settings.svg, character.svg, equipment.svg, upgrade.svg, shop.svg, play.svg,
+  map.svg, ash.svg, lock.svg.
+- Hình gợi ý: settings là bánh răng; character là bóng người trùm mũ; equipment là kiếm bắt
+  chéo với đèn lồng; upgrade là ngọn lửa có mũi tên lên; shop là túi tiền buộc dây;
+  play là ngọn lửa đèn lồng; map là cuộn bản đồ; ash là đốm tro cháy; lock là ổ khoá.
+- Kiểu: khung 24×24, nét 1,75, đầu nét tròn, một màu dùng currentColor (để CSS tô màu),
+  không nền, không chữ. Cả bộ cùng độ dày nét và cùng mức chi tiết. Mỗi file dưới 2 KB.
+
+npm test phải xanh, Console sạch lỗi đỏ. Ghi vào docs/HANDOFF.md và commit với thông điệp
+bắt đầu bằng "T28:".
+```
+
+## Codex: T28 font tên game, nút có biểu tượng, nút Nhân vật
+
+Làm sau khi nhánh `t28-sanh-hinh` của Gemini đã gộp (cần các file trong `assets/ui/icons/`).
+
+```
+Đọc CONVENTIONS.md (mục 5b) và docs/HANDOFF.md trước.
+Làm việc T28 trên nhánh t28-sanh-giao-dien, chỉ sửa trong src/ui/, index.html và tests/unit.
+
+Bối cảnh: sảnh chính hiện đơn điệu: nút chỉ có chữ, tên game dùng font hệ thống.
+Cần làm lại cho giống phong cách game: đêm tối, đèn lồng cam ấm, kem, vàng đồng;
+sang, gọn, không loè loẹt. Chuyển động chỉ mờ dần và sáng dần, không nảy, không phóng to.
+
+1. Font tên game "Đèn Lồng Cuối Cùng":
+   - Chọn một font có chân (serif) mang chất cổ, giấy dó hoặc khắc gỗ, bản quyền SIL OFL,
+     hỗ trợ đủ dấu tiếng Việt. Kiểm tra từng chữ: Đ, è, ồ, ố, ù, ũ, ự, ể.
+   - Tự lưu file woff2 trong src/ui/fonts/ kèm file giấy phép OFL.txt. Không tải từ CDN.
+   - Tên game màu kem pha vàng đồng, quầng sáng cam rất nhẹ phía sau.
+   - Dùng cùng font cho tiêu đề các màn (Chiến thắng, Đèn đã tắt, Trại, Cài đặt) cho đồng bộ.
+2. Thiết kế lại nút, dùng biểu tượng trong assets/ui/icons/ (Gemini đã làm):
+   - Góc trái dưới là 4 ô vuông xếp 2×2, mỗi ô có biểu tượng ở trên và chữ nhỏ ở dưới:
+     Nhân vật, Trang bị, Nâng cấp, Cửa hàng.
+   - Khung ô như tấm đồng cũ: viền vàng đồng mảnh, nền tối hơi trong, góc vát nhẹ.
+     Rê chuột thì viền và biểu tượng sáng cam dần trong 0,2 s.
+   - Nút khoá (Nhân vật, Trang bị, Cửa hàng): biểu tượng mờ, có lock.svg nhỏ ở góc,
+     bấm thì hiện "Sắp có" rõ ràng ngay dưới ô. Nâng cấp mở Trại như hiện nay.
+   - Nút Vào game ở góc phải dưới vẫn là nút to nhất: biểu tượng play.svg bên trái chữ,
+     nền cam ấm chuyển sắc, quầng sáng nhẹ nhịp theo presentation.cycle khi phase là 'menu'
+     (sáng nhất khi cycle ≈ 0,5).
+   - Ô chọn bản đồ gắn liền phía trên nút Vào game, có map.svg và hai mũi tên.
+   - Góc phải trên: Tro hiện kèm ash.svg; nút Cài đặt dùng settings.svg thay ký tự ⚙.
+3. Thêm nút "Nhân vật" (khoá, Sắp có) để sau này mở màn chọn nhân vật.
+   Mọi chữ mới đặt trong src/ui/text.js (TEXT.lobby.character...).
+4. Giữ điều hướng bằng bàn phím và nhãn aria cho mọi nút có biểu tượng.
+   Màn hẹp (dưới 700 px) vẫn đủ chỗ, không chồng lên nhân vật ở giữa.
+5. prefers-reduced-motion: không có quầng sáng nhịp, chỉ đổi màu khi rê chuột.
+
+Không sửa state. Cập nhật tests/unit/lobby.test.js cho nút Nhân vật và nút khoá.
+npm test phải xanh. Commit với thông điệp bắt đầu bằng "T28:".
+```
