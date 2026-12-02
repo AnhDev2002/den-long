@@ -37,6 +37,7 @@ const RATE_LIMITS = Object.freeze({
   cardOutro: { max: 1, windowMs: 220 },
   victoryChord: { max: 1, windowMs: 600 },
   defeat: { max: 1, windowMs: 600 },
+  lobbyFlame: { max: 1, windowMs: 2500 },
 });
 
 function clampUnit(value, fallback) {
@@ -115,6 +116,7 @@ export function createAudio(options = {}) {
   let lastPresentationPhase = null;
   let victoryChordScheduled = false;
   let defeatSfxPlayed = false;
+  let menuBloomArmed = true;
   let lastUpgradeChosenMs = -1e9;
   let lastLanternOpenMs = -1e9;
 
@@ -324,9 +326,11 @@ export function createAudio(options = {}) {
     const phaseChanged = phase !== lastPresentationPhase;
     if (phaseChanged) {
       lastPresentationPhase = phase;
-      if (phase === 'defeat') {
+      if (phase === 'menu') {
+        menuBloomArmed = true;
+      } else if (phase === 'defeat') {
         lastStatus = 'lost';
-      } else if (phase !== 'menu' && state && typeof state.status === 'string') {
+      } else if (state && typeof state.status === 'string') {
         lastStatus = state.status;
       }
       if (musicStarted && musicEngine) {
@@ -336,6 +340,19 @@ export function createAudio(options = {}) {
     } else if (phase === 'menu' && musicEngine && musicEngine.getActiveTrack() !== 'normal') {
       musicEngine.switchTrack('normal');
       refreshDucking();
+    }
+
+    if (phase === 'menu') {
+      const cycle = Number.isFinite(presentation?.cycle) ? presentation.cycle : 0;
+      if (cycle < 0.35) {
+        menuBloomArmed = true;
+      } else if (menuBloomArmed && cycle >= 0.45 && cycle <= 0.58) {
+        menuBloomArmed = false;
+        if (ctx && ctx.state === 'running' && canPlaySfx() && acquireSlot('lobbyFlame', nowFn()) > 0) {
+          sfxBank.lobbyFlameBloom();
+        }
+      }
+      return;
     }
 
     if (

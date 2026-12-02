@@ -265,9 +265,11 @@ export function createTransitionController(scene, camera) {
     camAddZ: 0.0,
     lookAddY: 0.0,
     flickerOverride: -1.0, // < 0 nghĩa là dùng lập loè mặc định
+    menuFlameBoost: 0.0,
     warmthBoost: 0.0,
     flameVisibility: 1.0,
     forceDeathClip: false,
+    reducedMotion: false,
     hasYawOverride: false,
     yawOverride: 0.0,
   };
@@ -595,6 +597,7 @@ export function createTransitionController(scene, camera) {
 
     out.timeScale = 1.0;
     out.forceDeathClip = phase === 'defeat';
+    out.reducedMotion = reducedMotion;
 
     if (!reducedMotion) {
       if (phase === 'roomClear' && phaseElapsedSec < 0.10) {
@@ -663,6 +666,7 @@ export function createTransitionController(scene, camera) {
     out.camAddZ = 0.0;
     out.lookAddY = 0.0;
     out.flickerOverride = -1.0;
+    out.menuFlameBoost = 0.0;
     out.warmthBoost = 0.0;
     out.flameVisibility = 1.0;
     out.hasYawOverride = false;
@@ -695,9 +699,13 @@ export function createTransitionController(scene, camera) {
 
     switch (phase) {
       case 'menu': {
-        // Cảnh 3D sảnh chính (T27): camera gần & thấp đặt Người giữ đèn chính giữa màn hình trên sàn Phòng 1,
-        // vùng sáng ấm bao quanh nhân vật, phần ngoài chìm trong tối, vài đốm tro cam bay chậm lên.
+        // Cảnh 3D sảnh chính (T27 + T28): camera gần & thấp đặt Người giữ đèn chính giữa màn hình trên sàn Phòng 1,
+        // ngọn lửa và vùng sáng đạt đỉnh ấm áp khi presentation.cycle ≈ 0,5 (lúc tay khum che lửa, lệch tối đa ~14% <= 15%).
         setVeilOpacity(0);
+        const menuCycleVal = clamp01(presentation?.cycle ?? 0);
+        const halfWave = 0.5 * (1 - Math.cos(menuCycleVal * Math.PI * 2));
+        const cupPulse = halfWave * halfWave;
+
         const breatheX = reducedMotion ? 0 : Math.sin(presElapsed * 0.55) * 0.06;
         const breatheY = reducedMotion ? 0 : Math.sin(presElapsed * 0.42 + 0.8) * 0.035;
         const breatheZ = reducedMotion ? 0 : Math.cos(presElapsed * 0.55) * 0.06;
@@ -706,17 +714,21 @@ export function createTransitionController(scene, camera) {
         out.camAddY = MENU_CAM_ADD_Y + breatheY;
         out.camAddZ = MENU_CAM_ADD_Z + breatheZ;
         out.lookAddY = MENU_LOOK_ADD_Y;
-        out.displayRadius = MENU_LIGHT_RADIUS;
         out.fogNear = MENU_FOG_NEAR;
         out.fogFar = MENU_FOG_FAR;
-        out.warmthBoost = 0.12;
         out.hasYawOverride = true;
         out.yawOverride = MENU_FACING;
 
         if (reducedMotion) {
           clearMotes();
-          out.flickerOverride = 1.0;
+          // prefers-reduced-motion: tắt tro bay, chỉ để ngọn lửa và vùng sáng thở sáng tối nhẹ theo cycle (tối đa ~13%).
+          out.displayRadius = MENU_LIGHT_RADIUS * (0.97 + 0.13 * cupPulse);
+          out.flickerOverride = 0.94 + 0.14 * cupPulse;
+          out.warmthBoost = 0.08 + 0.12 * cupPulse;
         } else {
+          out.displayRadius = MENU_LIGHT_RADIUS * (0.98 + 0.14 * cupPulse);
+          out.menuFlameBoost = 0.14 * cupPulse;
+          out.warmthBoost = 0.10 + 0.14 * cupPulse;
           renderMenuAshMotes(presElapsed, 1.0);
         }
 

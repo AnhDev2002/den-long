@@ -107,11 +107,12 @@ export function updateDashAfterimages(rig, frameDt) {
 }
 
 /**
- * Đặt nhân vật ở tư thế trưng bày sảnh chính (chạy clip 'idle' tĩnh tại, ẩn bóng mờ lướt, hiện đủ thân).
+ * Đặt nhân vật ở tư thế trưng bày sảnh chính (đồng bộ clip 'lobby_loop' theo presentation.cycle 0..1,
+ * hoặc giữ clip 'idle' khi bật prefers-reduced-motion; ẩn bóng mờ lướt, hiện đủ thân).
  * Dùng cho cảnh nền sảnh chính ('menu') và màn chọn nhân vật / vũ khí về sau.
  * @param {ReturnType<typeof createCharacterRig>} rig
  * @param {number} frameDt
- * @param {{ x?: number, z?: number, facing?: number, clip?: string, instant?: boolean }} [pose]
+ * @param {{ x?: number, z?: number, facing?: number, clip?: string, cycle?: number | null, reducedMotion?: boolean, instant?: boolean }} [pose]
  */
 export function updateCharacterShowcase(rig, frameDt, pose) {
   const px = pose?.x ?? 0;
@@ -138,6 +139,34 @@ export function updateCharacterShowcase(rig, frameDt, pose) {
   rig.setBodyVisible(true);
 
   if (!rig.mixer) return;
+
+  // Khi có presentation.cycle (0..1) và không bật prefers-reduced-motion:
+  // đặt trực tiếp thời gian clip = cycle * độ dài clip mỗi khung hình, không tự cộng dồn thời gian.
+  const cycleAction =
+    !pose?.reducedMotion &&
+    typeof pose?.cycle === 'number' &&
+    Number.isFinite(pose.cycle)
+      ? rig.actions[clipName]
+      : null;
+
+  if (cycleAction) {
+    if (rig.currentClip !== clipName) {
+      rig.mixer.stopAllAction();
+      rig.currentClip = null;
+      playCharacterClip(rig, clipName, 0, true);
+    }
+    const rawCycle = pose.cycle % 1;
+    const normCycle = rawCycle < 0 ? rawCycle + 1 : rawCycle;
+    const clipDur = rig.clipDurations[clipName] || 8.0;
+    cycleAction.paused = false;
+    cycleAction.enabled = true;
+    cycleAction.setEffectiveWeight(1);
+    cycleAction.timeScale = 1.0;
+    cycleAction.time = normCycle * clipDur;
+    rig.mixer.update(0);
+    return;
+  }
+
   const action = rig.actions[clipName] || rig.actions.idle;
   if (action) {
     const targetClip = action === rig.actions[clipName] ? clipName : 'idle';
