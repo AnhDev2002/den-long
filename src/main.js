@@ -54,7 +54,7 @@ const input = createInput(canvas, {
 let session = 'menu';
 // Chuyển cảnh (T25): director giữ cảnh hiện tại; presentation là object dùng lại mỗi khung hình.
 const director = createDirector(presentationData);
-const presentation = { phase: null, progress: 0, elapsed: 0 };
+const presentation = { phase: null, progress: 0, elapsed: 0, cycle: 0 };
 let runsStarted = 0;
 let pendingUpgrade = null; // thẻ vừa chọn, áp khi cảnh cardOutro xong
 const ui = createGameUI({ onStart: restart, onResume: resume, onRestart: restart, onCamp: openCamp, onLobby: openLobby, audio });

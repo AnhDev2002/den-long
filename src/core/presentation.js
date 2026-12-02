@@ -1,5 +1,5 @@
 // Bộ điều phối chuyển cảnh (T25). Thuần logic, không đụng DOM hay Three.js:
-// main.js gọi các hàm ở đây, rồi đưa presentation = { phase, progress, elapsed } cho renderer và UI.
+// main.js gọi các hàm ở đây, rồi đưa presentation = { phase, progress, elapsed, cycle } cho renderer và UI.
 // Thời lượng từng cảnh nằm trong data/presentation.json. Xem CONVENTIONS.md mục 5.
 
 /**
@@ -72,15 +72,28 @@ export function skipPhase(d) {
 }
 
 /**
+ * Vị trí trong chu kỳ hoạt ảnh lặp của sảnh: 0..1, lặp lại mỗi config.menuCycle giây.
+ * Renderer, UI và âm thanh cùng đọc số này để hoạt ảnh nhân vật, quầng sáng nút và tiếng lửa khớp nhịp.
+ * Ngoài sảnh (phase khác 'menu') luôn là 0.
+ */
+export function menuCycle(d) {
+  const period = d.config.menuCycle;
+  if (d.phase !== 'menu' || !(period > 0)) return 0;
+  return (d.time % period) / period;
+}
+
+/**
  * Ghi trạng thái cảnh vào out (dùng lại một object, không cấp phát mỗi khung hình).
- * progress 0..1 theo thời lượng cảnh (menu luôn 0); elapsed là số giây từ đầu cảnh.
+ * progress 0..1 theo thời lượng cảnh (menu luôn 0); elapsed là số giây từ đầu cảnh;
+ * cycle 0..1 là vị trí trong chu kỳ hoạt ảnh sảnh (xem menuCycle).
  * @param {ReturnType<typeof createDirector>} d
- * @param {{phase: Phase|null, progress: number, elapsed: number}} out
+ * @param {{phase: Phase|null, progress: number, elapsed: number, cycle: number}} out
  */
 export function readPresentation(d, out) {
   out.phase = d.phase;
   out.elapsed = d.time;
   out.progress = d.duration > 0 ? Math.min(1, d.time / d.duration) : 0;
+  out.cycle = menuCycle(d);
   return out;
 }
 
