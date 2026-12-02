@@ -490,9 +490,11 @@ export function createEnvironmentRenderer(scene, initialState, sharedUniforms, g
     const isBossRoom = forceRoomOne ? false : Boolean(state.room?.isBoss);
     const themeIndex = isBossRoom ? 5 : ((rawIndex - 1) % 5) + 1;
     const theme = ROOM_THEMES[themeIndex] || ROOM_THEMES[1];
+    // Cố định hạt giống kiến trúc cho Phòng 1 (Cổng thành ngầm) để lúc từ sảnh 'menu' trượt sang 'gameIntro' mặt sàn đá liền mạch 100%, không nhảy gạch.
+    const effectiveSeed = themeIndex === 1 ? 1 : (state.seed ?? 1);
 
     currentRoomIndex = rawIndex;
-    currentSeed = state.seed ?? 1;
+    currentSeed = effectiveSeed;
     curMinX = arena.minX;
     curMaxX = arena.maxX;
     curMinZ = arena.minZ;
@@ -1206,19 +1208,22 @@ export function createEnvironmentRenderer(scene, initialState, sharedUniforms, g
       arena = menuArenaBuf;
     }
     const roomIdx = forceRoomOne ? 1 : (state.room?.index ?? 1);
-    const seed = state.seed ?? 1;
+    const isBossRoom = forceRoomOne ? false : Boolean(state.room?.isBoss);
+    const themeIndex = isBossRoom ? 5 : ((roomIdx - 1) % 5) + 1;
+    const effectiveSeed = themeIndex === 1 ? 1 : (state.seed ?? 1);
 
     if (
       pendingRebuild ||
-      forceRoomOne !== currentForceRoomOne ||
       roomIdx !== currentRoomIndex ||
-      seed !== currentSeed ||
+      effectiveSeed !== currentSeed ||
       arena.minX !== curMinX ||
       arena.maxX !== curMaxX ||
       arena.minZ !== curMinZ ||
       arena.maxZ !== curMaxZ
     ) {
       rebuildRoom(state, forceRoomOne);
+    } else {
+      currentForceRoomOne = forceRoomOne;
     }
   }
 

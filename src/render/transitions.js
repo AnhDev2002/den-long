@@ -215,6 +215,14 @@ export function createTransitionController(scene, camera) {
   let menuExitLookY = MENU_LOOK_ADD_Y;
   let menuExitRadius = MENU_LIGHT_RADIUS;
   let menuExitElapsed = 0;
+  let liveCamAddX = 0;
+  let liveCamAddY = 0;
+  let liveCamAddZ = 0;
+  let liveLookAddY = 0;
+  let residualCamX = 0;
+  let residualCamY = 0;
+  let residualCamZ = 0;
+  let residualLookY = 0;
   let capturedRadius = 9.0;
   let lastLiveRadius = 9.0;
   let lastNonZeroRadius = 9.0;
@@ -550,6 +558,10 @@ export function createTransitionController(scene, camera) {
       } else if (phase === 'roomIntro') {
         introFromMenu = false;
         roomIntroAfterGameIntro = prevPhaseBeforeReset === 'gameIntro';
+        residualCamX = roomIntroAfterGameIntro ? liveCamAddX : 0;
+        residualCamY = roomIntroAfterGameIntro ? liveCamAddY : 0;
+        residualCamZ = roomIntroAfterGameIntro ? liveCamAddZ : 0;
+        residualLookY = roomIntroAfterGameIntro ? liveLookAddY : 0;
         capturedRadius = lastLiveRadius;
         clearMotes();
       } else if (phase === 'roomClear') {
@@ -780,9 +792,16 @@ export function createTransitionController(scene, camera) {
       }
 
       case 'roomIntro': {
-        // Mở vùng sáng mượt từ sát đèn (~0,6 m) tới state.lightRadius (riêng Phòng 1 ngay sau gameIntro giữ nguyên độ mở liền mạch).
+        // Mở vùng sáng mượt từ sát đèn (~0,6 m) tới state.lightRadius (riêng Phòng 1 ngay sau gameIntro giữ nguyên độ mở & trượt nốt camera nếu bỏ qua sớm).
         if (roomIntroAfterGameIntro) {
           out.displayRadius = capturedRadius + (stateTargetR - capturedRadius) * easeOutCubic(progress);
+          if (!reducedMotion) {
+            const settleRemain = 1 - easeOutCubic(clamp01(progress / 0.55));
+            out.camAddX = residualCamX * settleRemain;
+            out.camAddY = residualCamY * settleRemain;
+            out.camAddZ = residualCamZ * settleRemain;
+            out.lookAddY = residualLookY * settleRemain;
+          }
           setVeilOpacity(0);
         } else if (reducedMotion) {
           out.displayRadius = stateTargetR;
@@ -903,6 +922,10 @@ export function createTransitionController(scene, camera) {
       }
     }
 
+    liveCamAddX = out.camAddX;
+    liveCamAddY = out.camAddY;
+    liveCamAddZ = out.camAddZ;
+    liveLookAddY = out.lookAddY;
     return out;
   }
 

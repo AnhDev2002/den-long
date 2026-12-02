@@ -38,6 +38,14 @@ const MENU_SHOWCASE_POSE = Object.freeze({
   z: 0,
   facing: MENU_FACING,
   clip: 'idle',
+  instant: false,
+});
+const MENU_SHOWCASE_SNAP_POSE = Object.freeze({
+  x: 0,
+  z: 0,
+  facing: MENU_FACING,
+  clip: 'idle',
+  instant: true,
 });
 
 /**
@@ -239,7 +247,8 @@ export function createRenderer(canvas, initialState) {
 
     if (isMenu) {
       // Cảnh sảnh chính ('menu'): đứng chính giữa (0, 0, 0) chạy clip 'idle', xoá sạch mọi quái/đạn/vệt chém tồn dư.
-      if (!wasMenuScene) {
+      const enteringMenu = !wasMenuScene;
+      if (enteringMenu) {
         wasMenuScene = true;
         enemyRenderer.clear();
         slashAnim.active = false;
@@ -249,7 +258,7 @@ export function createRenderer(canvas, initialState) {
         sharedUniforms.uBurstIntensity.value = 0;
         camShake.timer = 0;
       }
-      updateCharacterShowcase(playerRig, simDt, MENU_SHOWCASE_POSE);
+      updateCharacterShowcase(playerRig, simDt, enteringMenu ? MENU_SHOWCASE_SNAP_POSE : MENU_SHOWCASE_POSE);
     } else {
       wasMenuScene = false;
       const p = state.player;

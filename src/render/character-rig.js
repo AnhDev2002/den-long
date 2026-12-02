@@ -111,13 +111,14 @@ export function updateDashAfterimages(rig, frameDt) {
  * Dùng cho cảnh nền sảnh chính ('menu') và màn chọn nhân vật / vũ khí về sau.
  * @param {ReturnType<typeof createCharacterRig>} rig
  * @param {number} frameDt
- * @param {{ x?: number, z?: number, facing?: number, clip?: string }} [pose]
+ * @param {{ x?: number, z?: number, facing?: number, clip?: string, instant?: boolean }} [pose]
  */
 export function updateCharacterShowcase(rig, frameDt, pose) {
   const px = pose?.x ?? 0;
   const pz = pose?.z ?? 0;
   const yaw = pose?.facing ?? 0.54;
   const clipName = pose?.clip ?? 'idle';
+  const snapImmediate = Boolean(pose?.instant) || rig.currentClip === 'death';
 
   rig.group.position.set(px, 0, pz);
   rig.group.rotation.y = yaw;
@@ -139,8 +140,13 @@ export function updateCharacterShowcase(rig, frameDt, pose) {
   if (!rig.mixer) return;
   const action = rig.actions[clipName] || rig.actions.idle;
   if (action) {
+    const targetClip = action === rig.actions[clipName] ? clipName : 'idle';
+    if (snapImmediate && rig.currentClip !== targetClip) {
+      rig.mixer.stopAllAction();
+      rig.currentClip = null;
+    }
     action.timeScale = 1.0;
-    playCharacterClip(rig, action === rig.actions[clipName] ? clipName : 'idle', 0.14, false);
+    playCharacterClip(rig, targetClip, snapImmediate ? 0 : 0.14, snapImmediate);
   }
   rig.mixer.update(frameDt);
 }
