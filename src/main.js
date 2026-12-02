@@ -57,8 +57,7 @@ const director = createDirector(presentationData);
 const presentation = { phase: null, progress: 0, elapsed: 0 };
 let runsStarted = 0;
 let pendingUpgrade = null; // thẻ vừa chọn, áp khi cảnh cardOutro xong
-startPhase(director, 'menu');
-const ui = createGameUI({ onStart: restart, onResume: resume, onRestart: restart, onCamp: openCamp });
+const ui = createGameUI({ onStart: restart, onResume: resume, onRestart: restart, onCamp: openCamp, onLobby: openLobby, audio });
 const camp = createCamp(metaData.upgrades, {
   onStart: restart,
   onBuy: item => updateSave(buyUpgrade(save, item)),
@@ -66,6 +65,14 @@ const camp = createCamp(metaData.upgrades, {
 });
 
 let closePicker = null;
+openLobby();
+
+function openLobby() {
+  session = 'menu';
+  startPhase(director, 'menu');
+  audio.setPaused(true);
+  ui.showLobby(save.ash);
+}
 
 function handleEvents(events) {
   if (state.status === 'lost' || state.status === 'won') {
@@ -180,13 +187,17 @@ window.addEventListener('pointerdown', () => {
 window.addEventListener('keydown', (e) => {
   if (e.altKey || e.ctrlKey || e.metaKey) return;
   audio.unlock();
+  if (e.target.closest?.('#settings') && e.code !== 'KeyM') return;
   if (e.code === 'F3') {
     e.preventDefault();
     if (!e.repeat) ui.toggleStats();
     return;
   }
   if (e.code === 'KeyM') {
-    if (!e.repeat) audio.toggleMute();
+    if (!e.repeat) {
+      audio.toggleMute();
+      ui.syncMute();
+    }
     return;
   }
   if (e.repeat || session === 'menu' || session === 'camp') return;

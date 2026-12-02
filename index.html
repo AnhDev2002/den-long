@@ -24,6 +24,23 @@
       </section>
     </div>
     <dialog id="screen" aria-labelledby="screen-title">
+      <section id="lobby" hidden>
+        <h1 id="lobby-title" data-text="gameTitle"></h1>
+        <div class="lobby-account">
+          <span class="ash-balance"><span data-text="resources.ash"></span> <strong id="lobby-ash"></strong></span>
+          <button type="button" id="lobby-settings" data-text-label="settings.title" aria-haspopup="dialog"><span aria-hidden="true" data-text="lobby.gear"></span></button>
+        </div>
+        <div class="lobby-links">
+          <button type="button" id="enter-camp" data-text="lobby.upgrades"></button>
+          <div><button type="button" class="locked" data-text="lobby.equipment"></button></div>
+          <div><button type="button" class="locked" data-text="lobby.shop"></button></div>
+          <small id="coming-soon" role="status" hidden></small>
+        </div>
+        <div class="lobby-launch">
+          <div class="lobby-map"><span aria-hidden="true" data-text="lobby.previous"></span><strong data-text="lobby.map"></strong><span aria-hidden="true" data-text="lobby.next"></span></div>
+          <button type="button" id="start" data-text="lobby.play"></button>
+        </div>
+      </section>
       <div class="screen-layout">
         <div class="lantern-art" aria-hidden="true">
           <i class="halo"></i>
@@ -38,16 +55,16 @@
             <div><dt data-text="ui.timePlayed"></dt><dd id="result-time"></dd></div>
           </dl>
           <div class="actions">
-            <button type="button" id="start" data-text="ui.start"></button>
             <button type="button" id="resume" data-text="ui.resume" hidden></button>
+            <button type="button" id="pause-settings" data-text="settings.title" aria-haspopup="dialog" hidden></button>
             <button type="button" id="restart" data-text="ui.restart" hidden></button>
-            <button type="button" id="enter-camp" data-text="camp.enter"></button>
+            <button type="button" id="result-lobby" data-text="lobby.back" hidden></button>
           </div>
         </div>
       </div>
       <ul id="controls" data-text-label="ui.controls">
-        <li><kbd>WASD / ↑↓←→</kbd> <span data-text="ui.move"></span></li><li><kbd>Chuột trái</kbd> <span data-text="skills.attack"></span></li>
-        <li><kbd>Chuột phải</kbd> <span data-text="skills.burst"></span></li><li><kbd>Shift</kbd> <span data-text="skills.dash"></span></li><li><kbd>P</kbd> <span data-text="ui.pause"></span></li>
+        <li><kbd data-text="keys.move"></kbd> <span data-text="ui.move"></span></li><li><kbd data-text="keys.attack"></kbd> <span data-text="skills.attack"></span></li>
+        <li><kbd data-text="keys.burst"></kbd> <span data-text="skills.burst"></span></li><li><kbd data-text="keys.dash"></kbd> <span data-text="skills.dash"></span></li><li><kbd data-text="keys.pause"></kbd> <span data-text="ui.pause"></span></li>
       </ul>
       <section id="camp" aria-labelledby="camp-title" hidden>
         <header class="camp-header">
@@ -70,10 +87,21 @@
           </aside>
         </div>
         <footer class="actions camp-actions">
+          <button type="button" id="camp-lobby" data-text="lobby.back"></button>
           <button type="button" id="camp-reset" data-text="camp.reset"></button>
           <button type="button" id="camp-start" data-text="camp.start"></button>
         </footer>
       </section>
+    </dialog>
+    <dialog id="settings" aria-labelledby="settings-title">
+      <h2 id="settings-title" data-text="settings.title"></h2>
+      <label><span data-text="settings.master"></span><input type="range" name="master" min="0" max="1" step=".01"></label>
+      <label><span data-text="settings.music"></span><input type="range" name="music" min="0" max="1" step=".01"></label>
+      <label><span data-text="settings.sfx"></span><input type="range" name="sfx" min="0" max="1" step=".01"></label>
+      <div class="actions">
+        <button type="button" id="mute" data-text="settings.mute" aria-pressed="false"></button>
+        <form method="dialog"><button data-text="settings.close"></button></form>
+      </div>
     </dialog>
     <div id="restore" role="status" hidden></div>
     <div id="wave-banner" role="status" hidden></div>

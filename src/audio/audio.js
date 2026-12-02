@@ -5,6 +5,7 @@
 
 import { createSharedNoiseBuffers, computeSpatialMix, createSfxBank } from './synth-sfx.js';
 import { createMusicEngine } from './music.js';
+import { setPresentationAudioListener, clearPresentationAudioListener } from './transition-bridge.js';
 
 export const AUDIO_STORAGE_KEY = 'den-long.audio.v1';
 
@@ -32,6 +33,10 @@ const RATE_LIMITS = Object.freeze({
   fuseStarted: { max: 3, windowMs: 80 },
   explosion: { max: 3, windowMs: 70 },
   bossVolley: { max: 2, windowMs: 100 },
+  roomIntro: { max: 1, windowMs: 220 },
+  cardOutro: { max: 1, windowMs: 220 },
+  victoryChord: { max: 1, windowMs: 600 },
+  defeat: { max: 1, windowMs: 600 },
 });
 
 function clampUnit(value, fallback) {
@@ -101,14 +106,40 @@ export function createAudio(options = {}) {
   let sfxBank = null;
   let musicEngine = null;
 
-  // Trạng thái điều phối nhạc nền ngay cả trước khi người chơi click lần đầu (unlock).
+  // Trạng thái điều phối nhạc nền và chuyển cảnh (chỉ đọc state & presentation).
   let desiredTrack = 'normal'; // 'normal' | 'boss'
   let musicStarted = false;
   let paused = false;
   let lastStatus = 'playing';
+  let lastStateRef = null;
+  let lastPresentationPhase = null;
+  let victoryChordScheduled = false;
+  let defeatSfxPlayed = false;
+  let lastUpgradeChosenMs = -1e9;
+  let lastLanternOpenMs = -1e9;
 
   // Bộ nhớ dấu thời gian cho từng loại SFX để giới hạn số âm phát đồng thời.
   const recentStamps = Object.create(null);
+
+  function syncRunReset(state) {
+    if (state && state !== lastStateRef) {
+      lastStateRef = state;
+      lastPresentationPhase = null;
+      victoryChordScheduled = false;
+      defeatSfxPlayed = false;
+    }
+  }
+
+  function canPlaySfx() {
+    return Boolean(
+      ctx &&
+        sfxBank &&
+        !settings.muted &&
+        settings.master > 0 &&
+        settings.sfx > 0 &&
+        ctx.state !== 'closed',
+    );
+  }
 
   function resolveContextFactory() {
     if (typeof options.createContext === 'function') return options.createContext;
@@ -132,7 +163,11 @@ export function createAudio(options = {}) {
 
   function refreshDucking() {
     if (!musicEngine) return;
-    if (lastStatus === 'lost') {
+    if (lastPresentationPhase === 'menu') {
+      musicEngine.setDuckMode('menu');
+    } else if (lastPresentationPhase === 'bossVictory' || lastStatus === 'won') {
+      musicEngine.setDuckMode('victoryFade');
+    } else if (lastStatus === 'lost') {
       musicEngine.setDuckMode('low');
     } else if (paused || lastStatus === 'choosing') {
       musicEngine.setDuckMode('ducked');
@@ -216,6 +251,7 @@ export function createAudio(options = {}) {
         .then(() => {
           if (musicStarted && musicEngine) {
             musicEngine.switchTrack(desiredTrack);
+            refreshDucking();
             musicEngine.tickScheduler();
           }
         })
@@ -223,6 +259,7 @@ export function createAudio(options = {}) {
     }
     if (musicStarted && musicEngine) {
       musicEngine.switchTrack(desiredTrack);
+      refreshDucking();
     }
     return true;
   }
@@ -259,12 +296,104 @@ export function createAudio(options = {}) {
   }
 
   /**
+   * Đồng bộ âm thanh chuyển cảnh theo presentation = { phase, progress } (không sửa state, không cấp phát).
+   * Tự động được renderer gọi qua transition-bridge hoặc do main.js gọi trực tiếp.
+   * @param {object} [state]
+   * @param {{ phase: string | null, progress: number } | null} [presentation]
+   */
+  function update(state, presentation = null) {
+    syncRunReset(state);
+    const phase = presentation?.phase ?? null;
+    const progress = Number.isFinite(presentation?.progress) ? presentation.progress : 0;
+
+    if (phase === 'menu') {
+      // Ở sảnh chính luôn dùng bản nhạc phòng thường dịu nhẹ, bất kể lượt trước dừng ở phòng Boss hay thua/thắng.
+      desiredTrack = 'normal';
+      musicStarted = true;
+    } else {
+      if (state && typeof state.status === 'string' && state.status !== lastStatus) {
+        lastStatus = state.status;
+        refreshDucking();
+      }
+      if (state?.room) {
+        desiredTrack = state.room.isBoss ? 'boss' : 'normal';
+      }
+    }
+
+    const prevPhase = lastPresentationPhase;
+    const phaseChanged = phase !== lastPresentationPhase;
+    if (phaseChanged) {
+      lastPresentationPhase = phase;
+      if (phase === 'defeat') {
+        lastStatus = 'lost';
+      } else if (phase !== 'menu' && state && typeof state.status === 'string') {
+        lastStatus = state.status;
+      }
+      if (musicStarted && musicEngine) {
+        musicEngine.switchTrack(desiredTrack);
+      }
+      refreshDucking();
+    } else if (phase === 'menu' && musicEngine && musicEngine.getActiveTrack() !== 'normal') {
+      musicEngine.switchTrack('normal');
+      refreshDucking();
+    }
+
+    if (
+      phase !== 'roomIntro' &&
+      phase !== 'cardOutro' &&
+      phase !== 'bossVictory' &&
+      phase !== 'defeat'
+    ) {
+      return;
+    }
+
+    if (!ctx && !ensureGraph()) return;
+    if (!canPlaySfx()) return;
+
+    const nowMs = nowFn();
+
+    if (phaseChanged) {
+      if (phase === 'roomIntro') {
+        if (prevPhase !== 'gameIntro' && acquireSlot('roomIntro', nowMs) > 0) {
+          const delaySec = nowMs - lastUpgradeChosenMs < 140 ? 0.14 : 0;
+          lastLanternOpenMs = nowMs;
+          sfxBank.lanternOpen(delaySec);
+        }
+      } else if (phase === 'cardOutro') {
+        if (acquireSlot('cardOutro', nowMs) > 0) {
+          const delaySec = nowMs - lastUpgradeChosenMs < 140 ? 0.14 : 0;
+          sfxBank.lanternClose(delaySec);
+        }
+      } else if (phase === 'defeat') {
+        if (!defeatSfxPlayed && acquireSlot('defeat', nowMs) > 0) {
+          defeatSfxPlayed = true;
+          sfxBank.wickExtinguish();
+        }
+      }
+    }
+
+    // Khi 'bossVictory' chạy độc lập chưa có sự kiện 'runWon': ngân hợp âm sáng ngắn lúc ánh sáng toả khắp đại điện.
+    if (phase === 'bossVictory' && !victoryChordScheduled && progress >= 0.42) {
+      if (acquireSlot('victoryChord', nowMs) > 0) {
+        victoryChordScheduled = true;
+        sfxBank.victoryChord(0);
+      }
+    }
+  }
+
+  /**
    * Phát hiệu ứng âm thanh và điều phối nhạc nền theo danh sách sự kiện từ stepGame.
    * Tuyệt đối chỉ ĐỌC events và state, không sửa bất kỳ trường nào.
    * @param {Array<object>} events
    * @param {object} [state]
+   * @param {{ phase: string | null, progress: number } | null} [presentation]
    */
-  function handleEvents(events, state) {
+  function handleEvents(events, state, presentation) {
+    syncRunReset(state);
+    if (presentation !== undefined) {
+      update(state, presentation);
+    }
+
     if (state && typeof state.status === 'string' && state.status !== lastStatus) {
       lastStatus = state.status;
       refreshDucking();
@@ -280,18 +409,31 @@ export function createAudio(options = {}) {
       return;
     }
 
+    let hasRoomCleared = false;
+    let hasBossDefeated = false;
+    let hasRunWon = false;
+    let hasUpgradeChosen = false;
+
     // Kiểm tra sự kiện chuyển phòng trước cả khi context chưa mở để nhớ đúng bản nhạc cần phát.
     for (let i = 0; i < events.length; i++) {
       const ev = events[i];
       if (ev.type === 'roomStarted') {
         desiredTrack = ev.isBoss || state?.room?.isBoss ? 'boss' : 'normal';
         musicStarted = true;
+        victoryChordScheduled = false;
+        defeatSfxPlayed = false;
       } else if (ev.type === 'roomCleared') {
+        hasRoomCleared = true;
         lastStatus = state?.status ?? 'choosing';
       } else if (ev.type === 'upgradeChosen') {
+        hasUpgradeChosen = true;
         lastStatus = state?.status ?? 'playing';
       } else if (ev.type === 'lightOut') {
         lastStatus = 'lost';
+      } else if (ev.type === 'bossDefeated') {
+        hasBossDefeated = true;
+      } else if (ev.type === 'runWon') {
+        hasRunWon = true;
       }
     }
 
@@ -305,8 +447,8 @@ export function createAudio(options = {}) {
     }
     refreshDucking();
 
-    // Khi đang mute hoàn toàn hoặc context chưa được người chơi unlock thì không sinh thêm node SFX.
-    if (settings.muted || settings.master <= 0 || settings.sfx <= 0 || ctx.state === 'closed') {
+    // Khi đang mute hoàn toàn hoặc context đã đóng thì không sinh thêm node SFX.
+    if (!canPlaySfx()) {
       return;
     }
 
@@ -344,6 +486,7 @@ export function createAudio(options = {}) {
           sfxBank.enemyBlocked(computeSpatialMix(e.pos, listenerPos));
           break;
         case 'enemyKilled':
+          if (e.enemyType === 'boss' && hasBossDefeated) break;
           sfxBank.enemyKilled(e.enemyType, computeSpatialMix(e.pos, listenerPos));
           break;
         case 'projectileFired':
@@ -357,7 +500,15 @@ export function createAudio(options = {}) {
           break;
         case 'roomStarted':
           if ((e.index ?? 1) > 1 || e.isBoss) {
-            sfxBank.roomTransition(Boolean(e.isBoss));
+            // Tránh đè tiếng cửa đá phòng thường lên tiếng mở đèn nhẹ của 'roomIntro' / chọn thẻ.
+            if (
+              e.isBoss ||
+              (lastPresentationPhase !== 'roomIntro' &&
+                !hasUpgradeChosen &&
+                nowMs - lastLanternOpenMs > 250)
+            ) {
+              sfxBank.roomTransition(Boolean(e.isBoss));
+            }
           }
           break;
         case 'waveIncoming':
@@ -369,19 +520,37 @@ export function createAudio(options = {}) {
           }
           break;
         case 'roomCleared':
-          sfxBank.roomCleared();
+          // Dời 0,12s qua nhịp khựng hình 0,10s đầu pha 'roomClear' để chuông vang đúng lúc đốm lửa bay về đèn.
+          sfxBank.roomCleared(0.12);
           break;
         case 'upgradeChosen':
+          lastUpgradeChosenMs = nowMs;
           sfxBank.upgradeChosen();
           break;
         case 'lightRestored':
-          sfxBank.lightRestored();
+          // Không phát chồng lên hợp âm 'roomCleared' hoặc cảnh thắng trận 'runWon'.
+          if (!hasRoomCleared && !hasBossDefeated && !hasRunWon) {
+            sfxBank.lightRestored();
+          }
           break;
         case 'lightOut':
-          sfxBank.lightOut();
+          if (!defeatSfxPlayed) {
+            defeatSfxPlayed = true;
+            sfxBank.wickExtinguish();
+          }
           break;
         case 'runWon':
-          sfxBank.runWon();
+          if (!victoryChordScheduled) {
+            victoryChordScheduled = true;
+            // Đợi nhạc trận Boss và tiếng lõi tối tan rã lắng xuống (~1,05s) rồi mới ngân 1 hợp âm sáng ngắn.
+            const chordDelay =
+              hasBossDefeated ||
+              state?.status === 'won' ||
+              lastPresentationPhase === 'bossVictory'
+                ? 1.05
+                : 0;
+            sfxBank.victoryChord(chordDelay);
+          }
           break;
         case 'bossWindup':
           sfxBank.bossWindup(computeSpatialMix(e.pos, listenerPos));
@@ -420,6 +589,7 @@ export function createAudio(options = {}) {
   }
 
   function dispose() {
+    clearPresentationAudioListener(update);
     if (musicEngine) {
       musicEngine.dispose();
       musicEngine = null;
@@ -430,8 +600,11 @@ export function createAudio(options = {}) {
     ctx = null;
   }
 
+  setPresentationAudioListener(update);
+
   return {
     handleEvents,
+    update,
     setVolume,
     toggleMute,
     unlock,

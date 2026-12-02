@@ -1,5 +1,6 @@
 import { bossStatus, formatTime, healthPercent } from './format.js';
 import { TEXT, applyStaticText } from './text.js';
+import { createAudioSettings, createComingSoon } from './lobby.js';
 
 const byId = (id) => document.getElementById(id);
 const isBoss = (enemy) => enemy.type === 'boss';
@@ -14,8 +15,8 @@ function setText(element, text) {
   if (element.textContent !== text) element.textContent = text;
 }
 
-/** @param {{onStart: Function, onResume: Function, onRestart: Function, onCamp: Function}} actions */
-export function createGameUI({ onStart, onResume, onRestart, onCamp }) {
+/** @param {{onStart: Function, onResume: Function, onRestart: Function, onCamp: Function, onLobby: Function, audio: object}} actions */
+export function createGameUI({ onStart, onResume, onRestart, onCamp, onLobby, audio }) {
   const hud = byId('hud');
   const screen = byId('screen');
   const light = byId('light-panel');
@@ -43,13 +44,26 @@ export function createGameUI({ onStart, onResume, onRestart, onCamp }) {
   let resultOpenedAt = null;
 
   applyStaticText();
+  const settings = createAudioSettings(byId('settings'), audio);
+  const soon = createComingSoon(byId('coming-soon'));
+  for (const button of screen.querySelectorAll('.locked')) {
+    button.addEventListener('click', () => soon.show(button));
+  }
+  byId('lobby-settings').addEventListener('click', settings.open);
+  byId('pause-settings').addEventListener('click', settings.open);
+  byId('result-lobby').addEventListener('click', onLobby);
+  byId('camp-lobby').addEventListener('click', onLobby);
   start.addEventListener('click', onStart);
   resume.addEventListener('click', onResume);
   restart.addEventListener('click', onRestart);
   byId('enter-camp').addEventListener('click', onCamp);
-  screen.addEventListener('cancel', (event) => event.preventDefault());
+  screen.addEventListener('cancel', event => {
+    event.preventDefault();
+    if (screen.dataset.mode === 'menu' || screen.dataset.mode === 'paused') settings.open();
+  });
   function guardResultInput(event) {
-    if (resultOpenedAt === null || !blocksResultInput(performance.now() - resultOpenedAt, event.key)) return;
+    const key = event.target.closest?.('button') ? undefined : event.key;
+    if (resultOpenedAt === null || !blocksResultInput(performance.now() - resultOpenedAt, key)) return;
     event.preventDefault();
     // Vẫn cho input nhận keyup để xoá phím di chuyển đã giữ từ trước khi thua.
     if (event.type !== 'keyup') event.stopImmediatePropagation();
@@ -59,28 +73,35 @@ export function createGameUI({ onStart, onResume, onRestart, onCamp }) {
   screen.addEventListener('keyup', guardResultInput);
   screen.addEventListener('pointerdown', guardResultInput, true);
   screen.addEventListener('click', guardResultInput, true);
-  // Space trên nút của menu phải kích hoạt nút, tránh lọt vào input lướt.
+  // Giữ các phím điều hướng trong dialog. Enter khởi động từ nút chính hoặc nền sảnh.
   screen.addEventListener('keydown', (event) => {
-    if (event.code === 'Space') event.stopPropagation();
+    const button = event.target.closest('button');
+    if (screen.dataset.mode === 'menu' && event.key === 'Enter' && (!button || button === start)) {
+      event.preventDefault();
+      if (!event.repeat) onStart();
+    }
+    event.stopPropagation();
   });
 
   function showScreen(mode, state) {
     const results = mode === 'lost' || mode === 'won';
     const inCamp = mode === 'camp';
+    const inLobby = mode === 'menu';
+    soon.hide();
     screen.dataset.mode = mode;
-    screen.querySelector('.screen-layout').hidden = inCamp;
+    byId('lobby').hidden = !inLobby;
+    screen.querySelector('.screen-layout').hidden = inCamp || inLobby;
     byId('camp').hidden = !inCamp;
-    screen.setAttribute('aria-labelledby', inCamp ? 'camp-title' : 'screen-title');
+    screen.setAttribute('aria-labelledby', inLobby ? 'lobby-title' : inCamp ? 'camp-title' : 'screen-title');
     byId('screen-title').textContent = {
       menu: TEXT.gameTitle, paused: TEXT.states.paused, lost: TEXT.states.lost, won: TEXT.states.won, camp: TEXT.camp.title,
     }[mode];
-    byId('controls').hidden = mode !== 'menu';
+    byId('controls').hidden = mode !== 'paused';
     byId('results').hidden = !results;
-    start.hidden = mode !== 'menu';
     resume.hidden = mode !== 'paused';
+    byId('pause-settings').hidden = mode !== 'paused';
     restart.hidden = !(mode === 'paused' || results);
-    byId('enter-camp').hidden = !(mode === 'menu' || results);
-    byId('enter-camp').textContent = results ? TEXT.camp.enter : TEXT.camp.title;
+    byId('result-lobby').hidden = !results;
     hud.hidden = mode !== 'paused';
     if (results) {
       byId('result-rooms').textContent = `${cleared}/${state.room.total}`;
@@ -94,13 +115,14 @@ export function createGameUI({ onStart, onResume, onRestart, onCamp }) {
       screen.tabIndex = -1;
       screen.focus();
     } else {
-      screen.querySelector('button:not([hidden])').focus();
+      (inLobby ? start : resume).focus();
     }
     if (!stats.hidden) screen.append(stats);
   }
 
   function play() {
     resultOpenedAt = null;
+    soon.hide();
     if (screen.open) screen.close();
     hud.hidden = false;
     if (!stats.hidden) document.body.append(stats);
@@ -193,6 +215,9 @@ export function createGameUI({ onStart, onResume, onRestart, onCamp }) {
     }
   }
 
-  showScreen('menu');
-  return { play, newRun, update, showScreen, handleEvents, toggleStats, updateStats };
+  function showLobby(ashBalance) {
+    byId('lobby-ash').textContent = ashBalance;
+    showScreen('menu');
+  }
+  return { play, newRun, update, showScreen, showLobby, handleEvents, toggleStats, updateStats, syncMute: settings.syncMute };
 }

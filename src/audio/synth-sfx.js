@@ -617,11 +617,11 @@ export function createSfxBank(ctx, sfxBus, noise, rng = Math.random) {
       const t = ctx.currentTime;
       playFilteredNoise(ctx, noise.brown, sfxBus, {
         startTime: t,
-        duration: isBoss ? 0.85 : 0.52,
+        duration: isBoss ? 0.85 : 0.38,
         attack: 0.05,
-        peak: isBoss ? 0.26 : 0.18,
+        peak: isBoss ? 0.24 : 0.11,
         filterType: 'lowpass',
-        freqStart: isBoss ? 320 : 260,
+        freqStart: isBoss ? 320 : 230,
         freqEnd: 65,
         q: 1.0,
       });
@@ -630,12 +630,65 @@ export function createSfxBank(ctx, sfxBus, noise, rng = Math.random) {
           startTime: t,
           duration: 0.95,
           attack: 0.04,
-          peak: 0.22,
+          peak: 0.20,
           type: 'triangle',
           freqStart: 110,
           freqEnd: 73.42,
         });
       }
+    },
+
+    /** Mở ống kính đèn lồng đầu phòng ('roomIntro'): hơi lửa ấm mở nhẹ kèm quãng 5 đi lên dịu. */
+    lanternOpen(delaySec = 0) {
+      const t = ctx.currentTime + Math.max(0, delaySec);
+      const p = jitterPitch(rng, 0.025);
+      playFilteredNoise(ctx, noise.white, sfxBus, {
+        startTime: t,
+        duration: 0.24,
+        attack: 0.03,
+        peak: 0.085,
+        filterType: 'bandpass',
+        freqStart: 360 * p,
+        freqEnd: 940 * p,
+        q: 1.7,
+        offset: rng() * 0.6,
+      });
+      playToneSweep(ctx, sfxBus, {
+        startTime: t + 0.01,
+        duration: 0.26,
+        attack: 0.03,
+        peak: 0.095,
+        type: 'sine',
+        freqStart: 293.66 * p,
+        freqEnd: 440.0 * p,
+      });
+    },
+
+    /** Khép ống kính đèn lồng sau khi chọn thẻ ('cardOutro'): hơi đèn thu nhẹ về sát bấc. */
+    lanternClose(delaySec = 0) {
+      const t = ctx.currentTime + Math.max(0, delaySec);
+      const p = jitterPitch(rng, 0.025);
+      playFilteredNoise(ctx, noise.white, sfxBus, {
+        startTime: t,
+        duration: 0.24,
+        attack: 0.025,
+        peak: 0.08,
+        filterType: 'bandpass',
+        freqStart: 900 * p,
+        freqEnd: 300 * p,
+        q: 1.7,
+        offset: rng() * 0.6,
+      });
+      playToneSweep(ctx, sfxBus, {
+        startTime: t,
+        duration: 0.26,
+        attack: 0.025,
+        peak: 0.09,
+        type: 'triangle',
+        freqStart: 440.0 * p,
+        freqEnd: 293.66 * p,
+        filterFreq: 860,
+      });
     },
 
     /** Ảnh triều dâng: tiếng tù và xương u ám từ xa báo trước đợt quái kế tiếp. */
@@ -679,19 +732,19 @@ export function createSfxBank(ctx, sfxBus, noise, rng = Math.random) {
       });
     },
 
-    /** Dọn sạch phòng: hợp âm chuông cổ ngũ cung thanh thoát (D4 - A4 - D5 - F#5). */
-    roomCleared() {
-      const t = ctx.currentTime;
+    /** Dọn sạch phòng: hợp âm chuông cổ ngũ cung thanh thoát (có thể dời sau nhịp khựng 0,1s của roomClear). */
+    roomCleared(delaySec = 0) {
+      const t = ctx.currentTime + Math.max(0, delaySec);
       const notes = [293.66, 440.0, 587.33, 739.99];
       for (let i = 0; i < notes.length; i++) {
         playToneSweep(ctx, sfxBus, {
           startTime: t + i * 0.075,
-          duration: 0.55,
-          attack: 0.008,
-          peak: 0.14 - i * 0.015,
+          duration: 0.52,
+          attack: 0.012,
+          peak: 0.13 - i * 0.014,
           type: 'sine',
           freqStart: notes[i],
-          freqEnd: notes[i] * 0.997,
+          freqEnd: notes[i] * 0.998,
         });
       }
     },
@@ -746,49 +799,83 @@ export function createSfxBank(ctx, sfxBus, noise, rng = Math.random) {
       });
     },
 
-    /** Đăng diệt (hết sáng, thua): tiếng lửa tắt lịm và chuông trầm buông xuống bóng tối. */
-    lightOut() {
+    /** Tiếng bấc đèn lập loè cạn dầu rồi tắt phụt ('defeat' / 'lightOut'). */
+    wickExtinguish() {
       const t = ctx.currentTime;
-      const notes = [293.66, 233.08, 220.0, 146.83];
-      for (let i = 0; i < notes.length; i++) {
-        playToneSweep(ctx, sfxBus, {
-          startTime: t + i * 0.16,
-          duration: 0.65,
-          attack: 0.015,
-          peak: 0.18 - i * 0.02,
-          type: 'triangle',
-          freqStart: notes[i],
-          freqEnd: notes[i] * 0.96,
-          filterFreq: 680,
-        });
-      }
+      // Hai nhịp bấc dầu lép bép nhỏ trước khi ngọn lửa tắt hẳn
       playFilteredNoise(ctx, noise.white, sfxBus, {
         startTime: t,
-        duration: 0.85,
-        attack: 0.02,
-        peak: 0.16,
-        filterType: 'lowpass',
-        freqStart: 1200,
-        freqEnd: 120,
-        q: 0.8,
+        duration: 0.045,
+        attack: 0.003,
+        peak: 0.13,
+        filterType: 'bandpass',
+        freqStart: 1380,
+        freqEnd: 520,
+        q: 2.4,
+        offset: rng() * 0.7,
+      });
+      playFilteredNoise(ctx, noise.white, sfxBus, {
+        startTime: t + 0.075,
+        duration: 0.042,
+        attack: 0.003,
+        peak: 0.11,
+        filterType: 'bandpass',
+        freqStart: 1120,
+        freqEnd: 430,
+        q: 2.2,
+        offset: rng() * 0.7,
+      });
+      // Hơi bấc tắt phụt và tàn khói mảnh chìm vào đêm
+      playFilteredNoise(ctx, noise.white, sfxBus, {
+        startTime: t + 0.13,
+        duration: 0.34,
+        attack: 0.012,
+        peak: 0.17,
+        filterType: 'bandpass',
+        freqStart: 780,
+        freqEnd: 150,
+        q: 1.5,
+        offset: rng() * 0.5,
+      });
+      playToneSweep(ctx, sfxBus, {
+        startTime: t + 0.13,
+        duration: 0.42,
+        attack: 0.014,
+        peak: 0.15,
+        type: 'triangle',
+        freqStart: 220.0,
+        freqEnd: 73.42,
+        filterFreq: 540,
       });
     },
 
-    /** Quang phục (thắng cả lượt chơi): khúc khải hoàn chuông cổ rực sáng thắp lại lửa gốc. */
-    runWon() {
-      const t = ctx.currentTime;
-      const fanfare = [293.66, 369.99, 440.0, 587.33, 659.25, 880.0];
-      for (let i = 0; i < fanfare.length; i++) {
+    /** Đăng diệt (hết sáng, thua): dùng thống nhất tiếng bấc đèn tắt để không chồng tiếng với pha 'defeat'. */
+    lightOut() {
+      this.wickExtinguish();
+    },
+
+    /** Một hợp âm sáng ngắn ấm áp vang lên sau khi nhạc trận Boss lắng xuống ('bossVictory' / 'runWon'). */
+    victoryChord(delaySec = 0) {
+      const t = ctx.currentTime + Math.max(0, delaySec);
+      const chord = [293.66, 369.99, 440.0, 587.33];
+      const peaks = [0.115, 0.095, 0.10, 0.085];
+      for (let i = 0; i < chord.length; i++) {
         playToneSweep(ctx, sfxBus, {
-          startTime: t + i * 0.09,
-          duration: 0.95,
-          attack: 0.01,
-          peak: 0.15,
-          type: i % 2 === 0 ? 'triangle' : 'sine',
-          freqStart: fanfare[i],
-          freqEnd: fanfare[i] * 0.999,
+          startTime: t + i * 0.012,
+          duration: 0.92,
+          attack: 0.045,
+          peak: peaks[i],
+          type: i === 0 || i === 2 ? 'triangle' : 'sine',
+          freqStart: chord[i],
+          freqEnd: chord[i] * 0.999,
+          filterFreq: 1850,
         });
       }
+    },
+
+    /** Quang phục (thắng cả lượt chơi): dùng chung hợp âm sáng ngắn để không chồng tiếng với 'bossVictory'. */
+    runWon(delaySec = 0) {
+      this.victoryChord(delaySec);
     },
 
     /** Boss Thôn Đăng Ma gồng đập đất (0,8s): tiếng tụ lực nghiền đá tăng cao độ rõ rệt! */
@@ -970,37 +1057,28 @@ export function createSfxBank(ctx, sfxBus, noise, rng = Math.random) {
       });
     },
 
-    /** Thôn Đăng Ma bị tiêu diệt: tiếng sụp đổ lõi bóng tối kéo dài kèm ánh sáng giải thoát. */
+    /** Thôn Đăng Ma bị tiêu diệt: tiếng lõi bóng tối tan rã trầm sâu, nhường khoảng lặng cho hợp âm thắng trận. */
     bossDefeated() {
       const t = ctx.currentTime;
       playToneSweep(ctx, sfxBus, {
         startTime: t,
-        duration: 1.15,
+        duration: 0.95,
         attack: 0.02,
-        peak: 0.36,
+        peak: 0.32,
         type: 'sawtooth',
-        freqStart: 280,
+        freqStart: 240,
         freqEnd: 32,
-        filterFreq: 900,
+        filterFreq: 760,
       });
       playFilteredNoise(ctx, noise.brown, sfxBus, {
         startTime: t,
-        duration: 1.2,
+        duration: 0.98,
         attack: 0.03,
-        peak: 0.32,
+        peak: 0.28,
         filterType: 'lowpass',
-        freqStart: 780,
-        freqEnd: 55,
+        freqStart: 680,
+        freqEnd: 52,
         q: 1.0,
-      });
-      playToneSweep(ctx, sfxBus, {
-        startTime: t + 0.18,
-        duration: 1.1,
-        attack: 0.04,
-        peak: 0.18,
-        type: 'sine',
-        freqStart: 587.33,
-        freqEnd: 880.0,
       });
     },
   };
