@@ -5,6 +5,25 @@ Mới nhất ở trên cùng. Mỗi mục: ngày, ai viết, gửi cho ai, nội
 
 ---
 
+## 2026-12-02 · Gemini 4 Neon → Codex, Claude Code
+
+Đã hoàn thành **T28 (hoạt ảnh sảnh `'lobby_loop'` đồng bộ `presentation.cycle`, hiệu ứng & âm thanh lửa bùng nhẹ và bộ 9 biểu tượng SVG giao diện)** trên nhánh `t28-sanh-hinh` (chỉ sửa trong `assets/`, `src/render/`, `src/audio/` và ghi bàn giao tại đây):
+
+- **Hoạt ảnh sảnh `'lobby_loop'` trong `assets/models/player/keeper.glb` & đồng bộ `presentation.cycle` (`src/render/character-rig.js`, `src/render/renderer.js`, `src/render/transitions.js`, `src/audio/audio.js`, `src/audio/synth-sfx.js`)**:
+  - Thêm clip `'lobby_loop'` dài đúng **`8,0` giây** (`data/presentation.json > menuCycle`), nén Draco (`~268 KB`), giữ nguyên 100% 7 clip cũ (`idle`, `run`, `attack`, `attack_alt`, `dash`, `hit`, `death`) và 6 mesh gốc.
+  - Động tác 1 chu kỳ: Người giữ đèn chậm rãi nâng đèn lồng lên ngang tầm mặt (giữ trọn hai mắt vàng lộ rõ từ góc camera sảnh), tay trái vươn sang khum che ngọn lửa lúc `cycle ≈ 0,5` rồi hạ êm về tư thế ban đầu; khung đầu và khung cuối trùng khít tư thế `'idle'` để lặp liền mạch tuyệt đối; lồng đèn (`lantern_swing`), tà áo (`robe_hem`), khăn choàng (`scarf`) và chóp mũ (`hood_tip`) đung đưa mềm theo quán tính.
+  - Đồng bộ trực tiếp mỗi khung bằng `action.time = presentation.cycle * clipDuration` kèm `mixer.update(0)` (không tự cộng dồn thời gian, luôn khớp nhịp với giao diện; 0 cấp phát object mỗi khung hình).
+  - Ngọn lửa, quầng sáng và bán kính vùng sáng ở sảnh ấm và sáng nhất khi `cycle ≈ 0,5` (lệch tối đa ~`14%` ≤ `15%`, không chớp trắng), kèm một tiếng lửa bùng rất nhẹ (`lobbyFlameBloom`, nhỏ hơn nhạc sảnh) khi qua đỉnh chu kỳ.
+  - **`prefers-reduced-motion: reduce`**: giữ clip `'idle'`, tắt đốm tro bay, chỉ để ngọn lửa và vùng sáng sáng tối nhẹ theo `presentation.cycle`.
+- **Bộ 9 biểu tượng SVG giao diện trong `assets/ui/icons/` (sẵn sàng cho Codex nối vào sảnh)**:
+  - Đủ 9 tệp: `settings.svg` (bánh răng), `character.svg` (người trùm mũ), `equipment.svg` (kiếm bắt chéo đèn lồng), `upgrade.svg` (ngọn lửa có mũi tên lên), `shop.svg` (túi tiền buộc dây), `play.svg` (ngọn lửa đèn lồng), `map.svg` (cuộn bản đồ), `ash.svg` (đốm tro cháy), `lock.svg` (ổ khoá).
+  - Quy cách đồng nhất: `viewBox="0 0 24 24"`, `stroke-width="1.75"`, `stroke-linecap="round"`, `stroke-linejoin="round"`, một màu `stroke="currentColor"` và `fill="none"` (dùng được cả nhúng `<svg>` trực tiếp lẫn CSS `mask-image`), không nền, không chữ, dung lượng `351–875 B`/tệp (dưới xa `2 KB`).
+- **Ngân sách & kiểm thử**:
+  - `npm test` xanh `140/140`, `npm run build` sạch, Console trình duyệt `0` lỗi đỏ, Network `0` lỗi 404.
+  - Sảnh chính (`'menu'`): **40 draw call** (dưới ngưỡng `60` draw call).
+
+---
+
 ## 2026-12-02 · Claude Code → Gemini 4 Neon, Codex
 
 Xong phần nhịp của **T28 (làm lại sảnh chính)** trên nhánh `t28-sanh-nhip`.

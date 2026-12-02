@@ -1081,5 +1081,32 @@ export function createSfxBank(ctx, sfxBus, noise, rng = Math.random) {
         q: 1.0,
       });
     },
+
+    /** Tiếng lửa bùng rất nhẹ, ấm và êm khi Người giữ đèn khum tay che lửa ở sảnh (cycle ≈ 0,5, nhỏ hơn nhạc sảnh). */
+    lobbyFlameBloom() {
+      const t = ctx.currentTime;
+      const p = jitterPitch(rng, 0.025);
+      playFilteredNoise(ctx, noise.brown, sfxBus, {
+        startTime: t,
+        duration: 0.92,
+        attack: 0.30,
+        peak: 0.022,
+        filterType: 'bandpass',
+        freqStart: 210 * p,
+        freqEnd: 380 * p,
+        q: 1.35,
+        offset: rng() * 0.4,
+      });
+      playToneSweep(ctx, sfxBus, {
+        startTime: t + 0.04,
+        duration: 0.78,
+        attack: 0.28,
+        peak: 0.011,
+        type: 'sine',
+        freqStart: 146.83 * p,
+        freqEnd: 164.81 * p,
+        filterFreq: 360,
+      });
+    },
   };
 }

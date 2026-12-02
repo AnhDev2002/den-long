@@ -32,22 +32,6 @@ export { createCharacterRig, playCharacterClip, updateCharacterShowcase };
 const RADIUS_SMOOTH_SPEED = 10.0;
 const MAX_FRAME_DT = 0.05;
 
-// Tư thế tĩnh dùng lại cho nhân vật ở sảnh chính ('menu'), 0 cấp phát mỗi khung hình.
-const MENU_SHOWCASE_POSE = Object.freeze({
-  x: 0,
-  z: 0,
-  facing: MENU_FACING,
-  clip: 'idle',
-  instant: false,
-});
-const MENU_SHOWCASE_SNAP_POSE = Object.freeze({
-  x: 0,
-  z: 0,
-  facing: MENU_FACING,
-  clip: 'idle',
-  instant: true,
-});
-
 /**
  * @param {HTMLCanvasElement} canvas
  * @param {ReturnType<import('../core/game.js').createGame>} initialState
@@ -173,6 +157,15 @@ export function createRenderer(canvas, initialState) {
   const effectiveLightPos = new THREE.Vector3();
   const toCamVec = new THREE.Vector3();
   const flickerOut = { radiusFactor: 1, intensity: 1, warmth: 0.35 };
+  const menuShowcasePose = {
+    x: 0,
+    z: 0,
+    facing: MENU_FACING,
+    clip: 'lobby_loop',
+    cycle: 0,
+    reducedMotion: false,
+    instant: false,
+  };
 
   function resize() {
     const w = canvas.clientWidth;
@@ -246,7 +239,8 @@ export function createRenderer(canvas, initialState) {
     let z = 0;
 
     if (isMenu) {
-      // Cảnh sảnh chính ('menu'): đứng chính giữa (0, 0, 0) chạy clip 'idle', xoá sạch mọi quái/đạn/vệt chém tồn dư.
+      // Cảnh sảnh chính ('menu'): đứng chính giữa (0, 0, 0), đồng bộ clip 'lobby_loop' theo presentation.cycle
+      // (hoặc giữ clip 'idle' khi bật prefers-reduced-motion), xoá sạch mọi quái/đạn/vệt chém tồn dư.
       const enteringMenu = !wasMenuScene;
       if (enteringMenu) {
         wasMenuScene = true;
@@ -258,7 +252,15 @@ export function createRenderer(canvas, initialState) {
         sharedUniforms.uBurstIntensity.value = 0;
         camShake.timer = 0;
       }
-      updateCharacterShowcase(playerRig, simDt, enteringMenu ? MENU_SHOWCASE_SNAP_POSE : MENU_SHOWCASE_POSE);
+      menuShowcasePose.clip = timing.reducedMotion ? 'idle' : 'lobby_loop';
+      menuShowcasePose.cycle = timing.reducedMotion
+        ? null
+        : Number.isFinite(presentation?.cycle)
+          ? presentation.cycle
+          : 0;
+      menuShowcasePose.reducedMotion = timing.reducedMotion;
+      menuShowcasePose.instant = enteringMenu;
+      updateCharacterShowcase(playerRig, simDt, menuShowcasePose);
     } else {
       wasMenuScene = false;
       const p = state.player;
@@ -329,7 +331,8 @@ export function createRenderer(canvas, initialState) {
     const aliveScale = Math.min(1, displayRadius / 0.6) * tr.flameVisibility;
     const menuClock = isMenu && Number.isFinite(presentation?.elapsed) ? presentation.elapsed : elapsedTime;
     computeFlicker(menuClock, aliveScale, flickerOut);
-    const activeFlicker = tr.flickerOverride >= 0 ? tr.flickerOverride : flickerOut.intensity;
+    const activeFlicker =
+      tr.flickerOverride >= 0 ? tr.flickerOverride : flickerOut.intensity + tr.menuFlameBoost;
 
     // Cập nhật môi trường trước (sảnh 'menu' luôn hiển thị sàn Phòng 1 — Cổng thành ngầm),
     // sau đó mới ghi đè uFogNear/uFogFar của pha chuyển cảnh để không bị rebuildRoom ghi đè lại.
