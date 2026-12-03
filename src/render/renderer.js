@@ -7,6 +7,7 @@ import { CAMERA_OFFSET } from '../core/constants.js';
 import { createEnemyRenderer } from './enemies.js';
 import { createEnvironmentRenderer } from './environment.js';
 import { createTransitionController, MENU_FACING } from './transitions.js';
+import { createCombatVfx } from './vfx/combat-vfx.js';
 import {
   createCharacterRig,
   getSharedCharacterLoader,
@@ -89,8 +90,11 @@ export function createRenderer(canvas, initialState) {
     enableAfterimages: true,
   });
 
-  // Hệ thống vẽ quái, Thôn Đăng Ma, Trụ Hắc Ám, đạn, ô lửa, khói tan biến và hiệu ứng sự kiện.
-  const enemyRenderer = createEnemyRenderer(scene, sharedUniforms, loader, triggerCameraShake);
+  // Hệ thống VFX chiến đấu low-poly toon lấy cảm hứng pixelfx (T31), đóng băng đồng bộ khi state.hitStop > 0.
+  const combatVfx = createCombatVfx(scene, sharedUniforms);
+
+  // Hệ thống vẽ quái, Thôn Đăng Ma, Trụ Hắc Ám, đạn, ô lửa và đồng bộ hoạt ảnh sự kiện.
+  const enemyRenderer = createEnemyRenderer(scene, sharedUniforms, loader, triggerCameraShake, combatVfx);
 
   // Vệt lửa Hỏa Trảm uốn cong 3D theo đường chém trái/phải xen kẽ (chuẩn hoá theo bán kính 1.0 rồi scale theo range).
   const attackCfg = initialState.data.player.attack;
@@ -146,6 +150,10 @@ export function createRenderer(canvas, initialState) {
   let prevLightValue = initialState.light.value;
   let burstSpentThisFrame = false;
   let wasMenuScene = false;
+  let lastReducedMotion =
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      : false;
 
   // Dùng lại toàn bộ object tính toán để không tạo rác (GC) mỗi khung hình.
   const raycaster = new THREE.Raycaster();
@@ -210,10 +218,18 @@ export function createRenderer(canvas, initialState) {
           playerRig.hasDashYaw = false;
         }
         playerRig.ghostEmitTimer = 0;
+      } else if (e.type === 'hitStop') {
+        // Rung camera nhẹ/nặng theo strength của sự kiện hitStop (nhẹ cho đòn thường, nặng cho đòn cuối/Bùng sáng/phá Cột).
+        if (e.strength === 'heavy') {
+          triggerCameraShake(lastReducedMotion ? 0.03 : 0.14, 0.22);
+        } else {
+          triggerCameraShake(lastReducedMotion ? 0.0 : 0.028, 0.075);
+        }
       }
     }
     environmentRenderer.handleEvents(events);
-    enemyRenderer.handleEvents(events, slashAnim.direction);
+    enemyRenderer.handleEvents(events);
+    combatVfx.handleEvents(events, lanternWorldPos, slashAnim.direction);
     transitionCtrl.handleEvents(events);
   }
 
@@ -231,6 +247,7 @@ export function createRenderer(canvas, initialState) {
     const frameDt = rawDt > 0 ? Math.min(rawDt, MAX_FRAME_DT) : 0;
 
     const timing = transitionCtrl.stepTiming(state, presentation, frameDt);
+    lastReducedMotion = timing.reducedMotion;
     const isMenu = presentation?.phase === 'menu';
     const simDt = !isMenu && state.hitStop > 0 ? 0 : frameDt * timing.timeScale;
     elapsedTime += simDt;
@@ -245,6 +262,7 @@ export function createRenderer(canvas, initialState) {
       if (enteringMenu) {
         wasMenuScene = true;
         enemyRenderer.clear();
+        combatVfx.clear();
         slashAnim.active = false;
         attackPivot.visible = false;
         burstAnim.start = -1;
@@ -350,8 +368,18 @@ export function createRenderer(canvas, initialState) {
     applyFlameColor(sharedUniforms.uLightColor.value, Math.min(1, flickerOut.warmth + tr.warmthBoost));
 
     if (!isMenu) {
-      // Cập nhật quái, Boss, đạn, ô lửa, khói tan biến và hiệu ứng chiến đấu (ẩn hoàn toàn khi ở sảnh 'menu').
+      // Cập nhật quái, Boss, đạn, ô lửa và hệ thống VFX chiến đấu (tự đóng băng toàn bộ hạt khi simDt === 0).
       enemyRenderer.update(state, alpha, simDt, elapsedTime);
+      combatVfx.update(
+        state,
+        alpha,
+        simDt,
+        elapsedTime,
+        lanternWorldPos,
+        enemyRenderer.isBossWindingUp(),
+        false,
+        timing.reducedMotion,
+      );
 
       // 5. Vệt lửa Hỏa Trảm uốn cong theo chiều chém trái/phải.
       if (slashAnim.active) {

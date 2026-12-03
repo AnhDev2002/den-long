@@ -18,8 +18,8 @@ import {
   createDangerTelegraphMaterial,
   createEnergyBeamMaterial,
   createFireHazardMaterial,
-  createSmokePuffMaterial,
 } from './shaders/index.js';
+import { createVoidOrbMaterial } from './vfx/vfx-shaders.js';
 
 // Khai báo tĩnh đường dẫn 5 model .glb nén Draco để Vite đóng gói chính xác khi npm run build.
 const MODEL_URLS = Object.freeze({
@@ -34,11 +34,8 @@ const MODEL_URLS = Object.freeze({
 const ONE_SHOT_CLIPS = new Set(['attack', 'shoot', 'hit', 'windup', 'slam', 'death', 'fuse']);
 
 const SPAWN_DURATION = 0.6;
-const MAX_SPARKS = 96;
-const MAX_SMOKE = 96;
 const MAX_ENEMY_PROJ = 64;
 const MAX_PLAYER_PROJ = 32;
-const MAX_WAVES = 16;
 const MAX_BOMBER_RINGS = 8;
 const MAX_SPAWN_RINGS = 10;
 const MAX_BEAMS = 8;
@@ -51,8 +48,9 @@ const UP_AXIS = new THREE.Vector3(0, 1, 0);
  * @param {ReturnType<import('./shaders/index.js').createLanternUniforms>} sharedUniforms
  * @param {import('three/addons/loaders/GLTFLoader.js').GLTFLoader} gltfLoader
  * @param {(amp: number, duration: number) => void} [onCameraShake]
+ * @param {ReturnType<import('./vfx/combat-vfx.js').createCombatVfx>} [combatVfx]
  */
-export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraShake) {
+export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraShake, combatVfx = null) {
   // 1. Tập vật liệu dùng chung.
   const enemyOutlineMat = createOutlineMaterial({ width: 0.024, color: PALETTE.outline }, sharedUniforms);
   const bossOutlineMat = createOutlineMaterial({ width: 0.034, color: PALETTE.outline }, sharedUniforms);
@@ -242,14 +240,14 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
     spawnRings.push({ mesh, mat });
   }
 
-  // 4. Đạn bằng InstancedMesh (tối đa 3 draw call).
-  const enemyBoltCoreGeo = new THREE.OctahedronGeometry(0.62, 1);
-  const enemyBoltHaloGeo = new THREE.IcosahedronGeometry(1.12, 1);
-  const enemyBoltCoreMat = new THREE.MeshBasicMaterial({ color: 0xe6d4ff });
+  // 4. Đạn bằng InstancedMesh (tối đa 3 draw call; đạn quái dùng cầu lõi đen viền sáng kiểu void-orb).
+  const enemyBoltCoreGeo = new THREE.OctahedronGeometry(0.68, 1);
+  const enemyBoltHaloGeo = new THREE.IcosahedronGeometry(1.16, 1);
+  const enemyBoltCoreMat = createVoidOrbMaterial();
   const enemyBoltHaloMat = new THREE.MeshBasicMaterial({
     color: 0x9b5cff,
     transparent: true,
-    opacity: 0.52,
+    opacity: 0.46,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
@@ -261,7 +259,8 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
   enemyProjHaloIM.frustumCulled = false;
   enemyProjCoreIM.count = 0;
   enemyProjHaloIM.count = 0;
-  enemyProjHaloIM.renderOrder = 2;
+  enemyProjCoreIM.renderOrder = 2;
+  enemyProjHaloIM.renderOrder = 3;
   scene.add(enemyProjCoreIM);
   scene.add(enemyProjHaloIM);
 
@@ -281,95 +280,9 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
   playerProjIM.renderOrder = 2;
   scene.add(playerProjIM);
 
-  // 5. Ô lửa Lướt Cháy (state.hazards).
+  // 5. Ô lửa Lướt Cháy (state.hazards). Toàn bộ hạt/vòng sóng/khói chiến đấu dùng chung pool của combatVfx (T31).
   const activeHazards = new Map();
   const hazardPool = [];
-
-  // 6. Sóng xung kích + Hạt tia lửa (1 draw call) + Đám khói tan biến khi quái chết (1 draw call).
-  const waveGeo = new THREE.RingGeometry(0.72, 1.0, 44);
-  const wavePool = [];
-  const activeWaves = [];
-  for (let i = 0; i < MAX_WAVES; i++) {
-    const mat = createBurstRingMaterial(0xffffff);
-    const mesh = new THREE.Mesh(waveGeo, mat);
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.visible = false;
-    mesh.renderOrder = 2;
-    scene.add(mesh);
-    wavePool.push({ mesh, mat, age: 0, duration: 0.4, startR: 0.2, endR: 2.0, y: 0.08 });
-  }
-
-  const sparkGeo = new THREE.OctahedronGeometry(1, 0);
-  const sparkMat = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0.95,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  const sparkIM = new THREE.InstancedMesh(sparkGeo, sparkMat, MAX_SPARKS);
-  sparkIM.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  sparkIM.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_SPARKS * 3), 3);
-  sparkIM.instanceColor.setUsage(THREE.DynamicDrawUsage);
-  sparkIM.frustumCulled = false;
-  sparkIM.count = 0;
-  sparkIM.renderOrder = 3;
-  scene.add(sparkIM);
-
-  const sparks = [];
-  for (let i = 0; i < MAX_SPARKS; i++) {
-    sparks.push({
-      active: false,
-      x: 0,
-      y: 0,
-      z: 0,
-      vx: 0,
-      vy: 0,
-      vz: 0,
-      gravity: 9.0,
-      size: 0.1,
-      age: 0,
-      life: 0.4,
-      r: 1,
-      g: 1,
-      b: 1,
-    });
-  }
-  let sparkCursor = 0;
-
-  // Hệ thống khói tan biến (InstancedMesh duy nhất 1 draw call cho toàn bộ khói chết của quái!).
-  const smokeGeo = new THREE.IcosahedronGeometry(1, 1);
-  const smokeMat = createSmokePuffMaterial(sharedUniforms);
-  const smokeIM = new THREE.InstancedMesh(smokeGeo, smokeMat, MAX_SMOKE);
-  smokeIM.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  smokeIM.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_SMOKE * 3), 3);
-  smokeIM.instanceColor.setUsage(THREE.DynamicDrawUsage);
-  smokeIM.frustumCulled = false;
-  smokeIM.count = 0;
-  smokeIM.renderOrder = 2;
-  scene.add(smokeIM);
-
-  const smokePuffs = [];
-  for (let i = 0; i < MAX_SMOKE; i++) {
-    smokePuffs.push({
-      active: false,
-      x: 0,
-      y: 0,
-      z: 0,
-      vx: 0,
-      vy: 0,
-      vz: 0,
-      startSize: 0.2,
-      endSize: 0.65,
-      age: 0,
-      life: 0.55,
-      spin: 0,
-      r: 0.55,
-      g: 0.38,
-      b: 0.85,
-    });
-  }
-  let smokeCursor = 0;
 
   // Biến tạm dùng lại để không tạo rác mỗi khung hình.
   const tmpMat4 = new THREE.Matrix4();
@@ -379,7 +292,6 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
   const tmpQuat = new THREE.Quaternion();
   const tmpEuler = new THREE.Euler();
   const tmpScale = new THREE.Vector3();
-  const tmpColor = new THREE.Color();
 
   let syncStamp = 0;
   let shieldHitPulse = 0;
@@ -503,6 +415,10 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
       shootTimer: 0,
       hitTimer: 0,
       hitRecoilTimer: 0,
+      staggerDirX: 0,
+      staggerDirZ: -1,
+      staggerMax: 0,
+      lastHitHeavy: false,
       slamTimer: 0,
       fuseBlinkPhase: 0,
       pendingAttack: false,
@@ -544,6 +460,10 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
     rig.shootTimer = 0;
     rig.hitTimer = 0;
     rig.hitRecoilTimer = 0;
+    rig.staggerDirX = 0;
+    rig.staggerDirZ = -1;
+    rig.staggerMax = 0;
+    rig.lastHitHeavy = false;
     rig.slamTimer = 0;
     rig.fuseBlinkPhase = 0;
     rig.pendingAttack = false;
@@ -631,81 +551,35 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
     rig.currentClip = clipName;
   }
 
-  function spawnWave(x, y, z, startR, endR, duration, hexColor) {
-    let slot = null;
-    for (let i = 0; i < wavePool.length; i++) {
-      if (!wavePool[i].mesh.visible) {
-        slot = wavePool[i];
-        break;
-      }
-    }
-    if (!slot) slot = activeWaves.shift() || wavePool[0];
-    slot.age = 0;
-    slot.duration = duration;
-    slot.startR = startR;
-    slot.endR = endR;
-    slot.y = y;
-    slot.mat.uniforms.uColor.value.setHex(hexColor);
-    slot.mat.uniforms.uOpacity.value = 1.0;
-    slot.mesh.position.set(x, y, z);
-    slot.mesh.scale.set(startR, startR, 1);
-    slot.mesh.visible = true;
-    if (!activeWaves.includes(slot)) activeWaves.push(slot);
-  }
-
-  function spawnSparks(x, y, z, count, hexColor, speedMin, speedMax, size, life, upBias = 2.6, gravity = 9.5) {
-    tmpColor.setHex(hexColor);
+  /** Gửi cụm khói tan biến của bản sao quái đang ngã xuống sang pool hạt chung của combatVfx. */
+  function emitDyingSmoke(x, y, z, count, spread, baseSize, hexTint) {
+    if (!combatVfx) return;
     for (let i = 0; i < count; i++) {
-      const s = sparks[sparkCursor];
-      sparkCursor = (sparkCursor + 1) % MAX_SPARKS;
-      const angle = fastRand() * Math.PI * 2;
-      const spd = speedMin + fastRand() * (speedMax - speedMin);
-      s.active = true;
-      s.x = x + (fastRand() - 0.5) * 0.25;
-      s.y = y + fastRand() * 0.25;
-      s.z = z + (fastRand() - 0.5) * 0.25;
-      s.vx = Math.cos(angle) * spd;
-      s.vz = Math.sin(angle) * spd;
-      s.vy = upBias + fastRand() * (spd * 0.55);
-      s.gravity = gravity;
-      s.size = size * (0.7 + fastRand() * 0.65);
-      s.age = 0;
-      s.life = life * (0.75 + fastRand() * 0.45);
-      s.r = tmpColor.r;
-      s.g = tmpColor.g;
-      s.b = tmpColor.b;
-    }
-  }
-
-  /** Sinh các cụm khói tím than bốc cuồn cuộn lên cao khi quái chết tan thành khói. */
-  function spawnSmoke(x, y, z, count, spread, baseSize, hexTint) {
-    tmpColor.setHex(hexTint);
-    for (let i = 0; i < count; i++) {
-      const p = smokePuffs[smokeCursor];
-      smokeCursor = (smokeCursor + 1) % MAX_SMOKE;
       const angle = fastRand() * Math.PI * 2;
       const dist = fastRand() * spread;
-      p.active = true;
-      p.x = x + Math.cos(angle) * dist;
-      p.y = y + fastRand() * spread * 0.9;
-      p.z = z + Math.sin(angle) * dist;
-      p.vx = Math.cos(angle) * (0.4 + fastRand() * 1.1);
-      p.vz = Math.sin(angle) * (0.4 + fastRand() * 1.1);
-      p.vy = 1.45 + fastRand() * 2.1;
-      p.startSize = baseSize * (0.75 + fastRand() * 0.45);
-      p.endSize = p.startSize * (2.15 + fastRand() * 0.65);
-      p.age = 0;
-      p.life = 0.44 + fastRand() * 0.28;
-      p.spin = (fastRand() - 0.5) * 5.0;
-      p.r = Math.max(0.28, tmpColor.r);
-      p.g = Math.max(0.22, tmpColor.g);
-      p.b = Math.max(0.38, tmpColor.b);
+      const startSize = baseSize * (0.75 + fastRand() * 0.45);
+      combatVfx.spawnSmoke(
+        x + Math.cos(angle) * dist,
+        y + fastRand() * spread * 0.9,
+        z + Math.sin(angle) * dist,
+        Math.cos(angle) * (0.4 + fastRand() * 1.1),
+        1.45 + fastRand() * 2.1,
+        Math.sin(angle) * (0.4 + fastRand() * 1.1),
+        hexTint,
+        startSize,
+        startSize * (2.15 + fastRand() * 0.65),
+        0.44 + fastRand() * 0.28,
+        2.8,
+        0.95,
+        0.74,
+      );
     }
   }
 
   function startDyingClone(rig, x, z, isBoss) {
     rig.group.position.set(x, 0, z);
     rig.visualPivot.position.set(0, 0, 0);
+    rig.visualPivot.rotation.set(0, 0, 0);
     rig.visualPivot.scale.set(1, 1, 1);
     rig.shadowMesh.visible = false;
     rig.deathTimer = 0;
@@ -721,11 +595,10 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
   }
 
   /**
-   * Nhận mảng sự kiện từ stepGame để kích hoạt animation chiến đấu, rung camera và khói tan biến.
+   * Nhận mảng sự kiện từ stepGame để kích hoạt animation chiến đấu, rung camera và bản sao quái chết.
    * @param {Array<object>} events
-   * @param {number} [slashDirection=1]
    */
-  function handleEvents(events, slashDirection = 1) {
+  function handleEvents(events) {
     for (let i = 0; i < events.length; i++) {
       const ev = events[i];
       switch (ev.type) {
@@ -733,47 +606,11 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
           clearTransientEffects();
           break;
         }
-        case 'attack': {
-          // Rải tia lửa bay uốn theo chiều vung Hỏa Trảm trái/phải của người giữ đèn.
-          if (ev.origin) {
-            const range = (ev.range || 1.8) * 0.82;
-            const half = ((ev.arcDegrees || 100) * Math.PI) / 360;
-            tmpColor.setHex(0xffb84d);
-            for (let k = 0; k < 7; k++) {
-              const frac = k / 6;
-              const a = ev.facing + (frac * 2 - 1) * half * slashDirection;
-              const r = range * (0.65 + 0.35 * Math.sin(frac * Math.PI));
-              const s = sparks[sparkCursor];
-              sparkCursor = (sparkCursor + 1) % MAX_SPARKS;
-              s.active = true;
-              s.x = ev.origin.x + Math.sin(a) * r;
-              s.y = 0.55 + Math.sin(frac * Math.PI) * 0.28;
-              s.z = ev.origin.z + Math.cos(a) * r;
-              const tangA = a + (Math.PI * 0.5) * slashDirection;
-              s.vx = Math.sin(tangA) * 3.4 + Math.sin(a) * 1.4;
-              s.vz = Math.cos(tangA) * 3.4 + Math.cos(a) * 1.4;
-              s.vy = 1.2 + fastRand() * 1.5;
-              s.gravity = 7.5;
-              s.size = 0.068;
-              s.age = 0;
-              s.life = 0.22 + fastRand() * 0.12;
-              s.r = tmpColor.r;
-              s.g = tmpColor.g;
-              s.b = tmpColor.b;
-            }
-          }
-          break;
-        }
         case 'enemyAttack': {
           const rig = activeRigs.get(ev.id);
           if (rig) {
             rig.attackTimer = 0.42;
             rig.pendingAttack = true;
-          }
-          if (ev.pos) {
-            const fxX = ev.pos.x + Math.sin(ev.facing ?? 0) * 0.52;
-            const fxZ = ev.pos.z + Math.cos(ev.facing ?? 0) * 0.52;
-            spawnSparks(fxX, 0.35, fxZ, 6, 0x9b6bff, 1.8, 3.6, 0.065, 0.24, 1.4, 6.5);
           }
           break;
         }
@@ -784,9 +621,6 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
               rig.shootTimer = 0.48;
               rig.pendingShoot = true;
             }
-            if (ev.pos) {
-              spawnSparks(ev.pos.x, 0.98, ev.pos.z, 6, 0x7df9ff, 1.5, 3.2, 0.06, 0.24, 1.0, 3.5);
-            }
           }
           break;
         }
@@ -795,34 +629,31 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
           if (rig) {
             rig.fuseBlinkPhase = 0;
           }
-          if (ev.pos) {
-            spawnWave(ev.pos.x, 0.08, ev.pos.z, 0.25, 1.15, 0.28, 0xff3b24);
-            spawnSparks(ev.pos.x, 0.55, ev.pos.z, 8, 0xff4b24, 1.6, 3.6, 0.065, 0.30, 2.4, 8.0);
-          }
           break;
         }
         case 'enemyDamaged': {
           const rig = activeRigs.get(ev.id);
           if (rig) {
             rig.hitTimer = 0.23;
-            rig.hitRecoilTimer = 0.22;
+            rig.hitRecoilTimer = ev.heavy ? 0.26 : 0.20;
             rig.pendingHit = true;
+            rig.lastHitHeavy = Boolean(ev.heavy);
+            if (ev.dir && Number.isFinite(ev.dir.x) && Number.isFinite(ev.dir.z)) {
+              const len = Math.hypot(ev.dir.x, ev.dir.z);
+              if (len > 1e-4) {
+                rig.staggerDirX = ev.dir.x / len;
+                rig.staggerDirZ = ev.dir.z / len;
+              }
+            }
           }
-          // Rung cực nhẹ (biên độ <= 0,02) chỉ khi đòn thực sự trúng quái, không rung khi chém hụt.
-          if (onCameraShake) onCameraShake(0.018, 0.08);
-          if (ev.pos) {
-            const hitY = rig?.type === 'boss' ? 1.35 : rig?.type === 'pillar' ? 1.2 : 0.55;
-            spawnSparks(ev.pos.x, hitY, ev.pos.z, 9, 0xfff0b8, 2.4, 5.6, 0.078, 0.26, 2.6, 11.0);
-            spawnWave(ev.pos.x, 0.07, ev.pos.z, 0.18, rig?.type === 'boss' ? 1.3 : 0.82, 0.18, 0xffd27a);
+          if (combatVfx && ev.pos) {
+            const hitY = rig?.type === 'boss' ? 1.35 : rig?.type === 'pillar' ? 1.2 : 0.58;
+            combatVfx.triggerEnemyDamaged(ev.pos.x, hitY, ev.pos.z, ev.dir, Boolean(ev.heavy));
           }
           break;
         }
         case 'enemyBlocked': {
           shieldHitPulse = 1.0;
-          if (ev.pos) {
-            spawnSparks(ev.pos.x, 1.35, ev.pos.z, 10, 0xc896ff, 2.5, 5.5, 0.08, 0.30, 2.0, 7.0);
-            spawnWave(ev.pos.x, 1.1, ev.pos.z, 1.1, 2.2, 0.24, 0xa86bff);
-          }
           break;
         }
         case 'enemyKilled': {
@@ -838,32 +669,6 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
           if (rig) {
             startDyingClone(rig, kx, kz, isBoss);
           }
-          // Bung đám khói đen-tím bốc lên ngay khoảnh khắc quái ngã xuống!
-          spawnSmoke(
-            kx,
-            isBoss ? 0.55 : 0.22,
-            kz,
-            isBoss ? 22 : 10,
-            isBoss ? 1.15 : 0.42,
-            isBoss ? 0.48 : 0.24,
-            isBoss ? 0xb980ff : 0x7c5ca8,
-          );
-          spawnSparks(
-            kx,
-            isBoss ? 1.4 : 0.55,
-            kz,
-            isBoss ? 26 : 9,
-            isBoss ? 0xffe082 : ev.enemyType === 'pillar' ? 0xc28aff : 0x5ff5e6,
-            1.8,
-            isBoss ? 6.8 : 4.2,
-            isBoss ? 0.11 : 0.072,
-            isBoss ? 0.65 : 0.42,
-            isBoss ? 4.2 : 2.8,
-            5.5,
-          );
-          if (ev.enemyType === 'pillar' || isBoss) {
-            spawnWave(kx, 0.08, kz, 0.35, isBoss ? 4.2 : 1.65, isBoss ? 0.55 : 0.34, 0xb980ff);
-          }
           break;
         }
         case 'explosion': {
@@ -873,13 +678,6 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
             releaseRig(bomberRig);
           }
           if (onCameraShake) onCameraShake(0.16, 0.26);
-          if (ev.pos) {
-            const r = ev.radius ?? 2.2;
-            spawnWave(ev.pos.x, 0.08, ev.pos.z, 0.28, r, 0.38, 0xff4733);
-            spawnWave(ev.pos.x, 0.14, ev.pos.z, 0.18, r * 0.82, 0.30, 0xc266ff);
-            spawnSmoke(ev.pos.x, 0.30, ev.pos.z, 14, 0.65, 0.32, 0xb8527a);
-            spawnSparks(ev.pos.x, 0.48, ev.pos.z, 22, 0xff5a36, 3.2, 7.8, 0.10, 0.44, 3.8, 12.0);
-          }
           break;
         }
         case 'bossSlam': {
@@ -890,36 +688,10 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
           }
           // Rung camera đầm và rõ khi Thôn Đăng Ma nện hai nắm đấm khổng lồ xuống sàn đá!
           if (onCameraShake) onCameraShake(0.28, 0.36);
-          if (ev.pos) {
-            const r = ev.radius ?? 2.6;
-            spawnWave(ev.pos.x, 0.08, ev.pos.z, 0.35, r, 0.44, 0xff4229);
-            spawnWave(ev.pos.x, 0.13, ev.pos.z, 0.22, r * 0.78, 0.34, 0xffb347);
-            spawnSmoke(ev.pos.x, 0.18, ev.pos.z, 14, 1.1, 0.34, 0x9c6288);
-            spawnSparks(ev.pos.x, 0.22, ev.pos.z, 26, 0xff5e36, 3.8, 8.6, 0.115, 0.48, 3.8, 13.5);
-          }
-          break;
-        }
-        case 'bossVolley': {
-          if (ev.pos) {
-            spawnWave(ev.pos.x, 1.15, ev.pos.z, 0.65, 3.4, 0.38, 0xd45cff);
-            spawnWave(ev.pos.x, 0.08, ev.pos.z, 0.55, 2.8, 0.34, 0x9b5cff);
-            spawnSparks(ev.pos.x, 1.35, ev.pos.z, 16, 0xe085ff, 2.8, 6.4, 0.085, 0.36, 1.8, 5.0);
-          }
           break;
         }
         case 'bossExposed': {
           if (onCameraShake) onCameraShake(0.16, 0.26);
-          if (ev.pos) {
-            spawnWave(ev.pos.x, 1.2, ev.pos.z, 1.2, 4.0, 0.48, 0x7affea);
-            spawnSparks(ev.pos.x, 1.6, ev.pos.z, 24, 0xc694ff, 3.0, 7.2, 0.11, 0.52, 3.4, 8.5);
-          }
-          break;
-        }
-        case 'bossEnraged': {
-          if (ev.pos) {
-            spawnWave(ev.pos.x, 0.1, ev.pos.z, 0.5, 4.2, 0.48, 0xff38b8);
-            spawnSparks(ev.pos.x, 1.6, ev.pos.z, 20, 0xff4ad8, 2.8, 6.5, 0.10, 0.48, 3.8, 7.5);
-          }
           break;
         }
         case 'bossDefeated': {
@@ -1025,6 +797,7 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
         const jx = Math.sin(elapsedTime * 61.0 + e.id * 3.1) * shakeAmp;
         const jz = Math.cos(elapsedTime * 69.0 + e.id * 1.7) * shakeAmp;
         rig.visualPivot.position.set(jx, 0, jz);
+        rig.visualPivot.rotation.set(0, 0, 0);
         rig.visualPivot.scale.set(
           (baseSwell + wobble) * spawnScaleX,
           (baseSwell - wobble * 0.75) * spawnScaleY,
@@ -1042,20 +815,46 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
       } else {
         restoreRigMaterials(rig, isFlashingHit ? 1 : 0, bossExposed, bossEnraged);
 
-        // Giật lùi về sau (-z local) và co giãn đàn hồi (squash & stretch) khi trúng đòn!
-        if (rig.hitRecoilTimer > 0) {
+        const staggerVal = e.stagger > 0 ? e.stagger : 0;
+        if (staggerVal > 0) {
+          // Quái khựng khi trúng đòn (enemy.stagger > 0): nghiêng ngửa & giật nảy theo đúng hướng đòn dir!
+          if (staggerVal > rig.staggerMax) rig.staggerMax = staggerVal;
+          const st = Math.max(0, Math.min(1, staggerVal / Math.max(0.05, rig.staggerMax)));
+          const cosY = Math.cos(e.facing);
+          const sinY = Math.sin(e.facing);
+          const lx = rig.staggerDirX * cosY - rig.staggerDirZ * sinY;
+          const lz = rig.staggerDirX * sinY + rig.staggerDirZ * cosY;
+
+          const tiltRad = st * (rig.lastHitHeavy ? 0.44 : 0.28);
+          const pushDist = Math.sin(st * Math.PI) * (rig.lastHitHeavy ? 0.24 : 0.14);
+          const hopY = Math.sin(st * Math.PI) * (rig.lastHitHeavy ? 0.16 : 0.08);
+          const shiver = Math.sin(elapsedTime * 62.0 + e.id * 2.3) * 0.03 * st;
+          rig.visualPivot.position.set(lx * pushDist + shiver, hopY, lz * pushDist);
+          rig.visualPivot.rotation.set(lz * tiltRad, 0, -lx * tiltRad);
+
+          const sq = rig.hitRecoilTimer > 0 ? Math.sin((rig.hitRecoilTimer / 0.26) * Math.PI * 1.3) * 0.16 : 0;
+          rig.visualPivot.scale.set(
+            spawnScaleX * (1 + sq),
+            spawnScaleY * (1 - sq * 0.85),
+            spawnScaleX * (1 - sq * 0.65),
+          );
+        } else if (rig.hitRecoilTimer > 0) {
+          rig.staggerMax = 0;
           const rt = rig.hitRecoilTimer / 0.22;
           const recoilDist = rig.type === 'boss' ? 0.14 : rig.type === 'pillar' ? 0.06 : 0.22;
           const backOffset = -Math.sin(rt * Math.PI) * recoilDist;
           const sq = Math.sin(rt * Math.PI * 1.3) * (rig.type === 'boss' ? 0.10 : 0.18);
           rig.visualPivot.position.set(0, 0, backOffset);
+          rig.visualPivot.rotation.set(0, 0, 0);
           rig.visualPivot.scale.set(
             spawnScaleX * (1 + sq),
             spawnScaleY * (1 - sq * 0.85),
             spawnScaleX * (1 - sq * 0.65),
           );
         } else {
+          rig.staggerMax = 0;
           rig.visualPivot.position.set(0, 0, 0);
+          rig.visualPivot.rotation.set(0, 0, 0);
           rig.visualPivot.scale.set(spawnScaleX, spawnScaleY, spawnScaleX);
         }
       }
@@ -1081,7 +880,7 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
       if (rig.lastSeenStamp !== syncStamp) {
         activeRigs.delete(id);
         if (bossDefeatedFlag) {
-          spawnSmoke(rig.group.position.x, 0.35, rig.group.position.z, 10, 0.55, 0.28, 0x9b6bff);
+          emitDyingSmoke(rig.group.position.x, 0.35, rig.group.position.z, 10, 0.55, 0.28, 0x9b6bff);
           startDyingClone(rig, rig.group.position.x, rig.group.position.z, rig.type === 'boss');
         } else {
           releaseRig(rig);
@@ -1105,7 +904,7 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
       if (rig.smokeEmitTimer <= 0 && t < 0.85) {
         rig.smokeEmitTimer = 0.065;
         const isBoss = rig.type === 'boss';
-        spawnSmoke(
+        emitDyingSmoke(
           rig.group.position.x,
           isBoss ? 0.65 : 0.24,
           rig.group.position.z,
@@ -1140,9 +939,6 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
     // 4. Cập nhật đạn (InstancedMesh) và ô lửa Lướt Cháy.
     updateProjectilesInstanced(state.projectiles, alpha, elapsedTime);
     updateHazardsPool(state.hazards, otherRingsDim);
-
-    // 5. Cập nhật sóng xung kích, tia lửa và đám khói tan biến.
-    updateWavesSparksAndSmoke(frameDt, otherRingsDim);
   }
 
   function updateEnemyAnimation(rig, e, state, frameDt, elapsedTime, fuseCfgTime) {
@@ -1314,8 +1110,8 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
 
       if (boss.draining && state.lightRadius > 0.05) {
         const lp = sharedUniforms.uLightPos.value;
-        const pulse = 0.85 + 0.35 * Math.sin(elapsedTime * 16.0);
-        orientBeam(siphonBeamMesh, lp.x, lp.y, lp.z, bx, 1.62, bz, pulse);
+        const pulse = 0.55 + 0.25 * Math.sin(elapsedTime * 16.0);
+        orientBeam(siphonBeamMesh, lp.x, lp.y, lp.z, bx, 1.56, bz, pulse);
       }
 
       if (windingUp) {
@@ -1448,109 +1244,9 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
     }
   }
 
-  function updateWavesSparksAndSmoke(frameDt, otherRingsDim = 1.0) {
-    for (let i = activeWaves.length - 1; i >= 0; i--) {
-      const w = activeWaves[i];
-      w.age += frameDt;
-      const t = w.age / w.duration;
-      if (t >= 1) {
-        w.mesh.visible = false;
-        activeWaves.splice(i, 1);
-        continue;
-      }
-      const eased = 1 - (1 - t) * (1 - t);
-      const r = w.startR + (w.endR - w.startR) * eased;
-      w.mesh.scale.set(r, r, 1);
-      w.mat.uniforms.uOpacity.value = (1 - t) * otherRingsDim;
-    }
-
-    let liveSparks = 0;
-    for (let i = 0; i < MAX_SPARKS; i++) {
-      const s = sparks[i];
-      if (!s.active) continue;
-      s.age += frameDt;
-      if (s.age >= s.life) {
-        s.active = false;
-        continue;
-      }
-      s.vy -= s.gravity * frameDt;
-      s.x += s.vx * frameDt;
-      s.y += s.vy * frameDt;
-      s.z += s.vz * frameDt;
-      if (s.y < 0.04) {
-        s.y = 0.04;
-        s.vy *= -0.25;
-        s.vx *= 0.7;
-        s.vz *= 0.7;
-      }
-
-      const lifeRatio = 1 - s.age / s.life;
-      const curSize = s.size * lifeRatio;
-      tmpPos.set(s.x, s.y, s.z);
-      tmpEuler.set(s.age * 9.0, s.age * 7.0, 0);
-      tmpQuat.setFromEuler(tmpEuler);
-      tmpScale.set(curSize, curSize, curSize * 1.45);
-      tmpMat4.compose(tmpPos, tmpQuat, tmpScale);
-
-      sparkIM.setMatrixAt(liveSparks, tmpMat4);
-      tmpColor.setRGB(s.r * lifeRatio, s.g * lifeRatio, s.b * lifeRatio);
-      sparkIM.setColorAt(liveSparks, tmpColor);
-      liveSparks++;
-    }
-
-    sparkIM.count = liveSparks;
-    if (liveSparks > 0) {
-      sparkIM.instanceMatrix.needsUpdate = true;
-      if (sparkIM.instanceColor) sparkIM.instanceColor.needsUpdate = true;
-    }
-
-    let liveSmoke = 0;
-    for (let i = 0; i < MAX_SMOKE; i++) {
-      const p = smokePuffs[i];
-      if (!p.active) continue;
-      p.age += frameDt;
-      if (p.age >= p.life) {
-        p.active = false;
-        continue;
-      }
-      const prog = p.age / p.life;
-      const drag = Math.exp(-2.8 * frameDt);
-      p.vx *= drag;
-      p.vz *= drag;
-      p.x += p.vx * frameDt + Math.sin(p.age * 8.0 + i) * 0.25 * frameDt;
-      p.y += p.vy * frameDt;
-      p.z += p.vz * frameDt;
-
-      const curSize = p.startSize + (p.endSize - p.startSize) * (1 - (1 - prog) * (1 - prog));
-      const fade = Math.sin(Math.min(1, prog * 3.5) * (Math.PI * 0.5)) * (1 - prog);
-      tmpPos.set(p.x, p.y, p.z);
-      tmpEuler.set(p.age * p.spin, p.age * p.spin * 0.7, 0);
-      tmpQuat.setFromEuler(tmpEuler);
-      tmpScale.set(curSize, curSize * 0.88, curSize);
-      tmpMat4.compose(tmpPos, tmpQuat, tmpScale);
-
-      smokeIM.setMatrixAt(liveSmoke, tmpMat4);
-      tmpColor.setRGB(p.r * fade, p.g * fade, p.b * fade);
-      smokeIM.setColorAt(liveSmoke, tmpColor);
-      liveSmoke++;
-    }
-
-    smokeIM.count = liveSmoke;
-    if (liveSmoke > 0) {
-      smokeIM.instanceMatrix.needsUpdate = true;
-      if (smokeIM.instanceColor) smokeIM.instanceColor.needsUpdate = true;
-    }
-  }
-
   function clearTransientEffects() {
     for (let i = 0; i < dyingRigs.length; i++) releaseRig(dyingRigs[i]);
     dyingRigs.length = 0;
-    for (let i = 0; i < activeWaves.length; i++) activeWaves[i].mesh.visible = false;
-    activeWaves.length = 0;
-    for (let i = 0; i < MAX_SPARKS; i++) sparks[i].active = false;
-    sparkIM.count = 0;
-    for (let i = 0; i < MAX_SMOKE; i++) smokePuffs[i].active = false;
-    smokeIM.count = 0;
   }
 
   function clearAll() {
