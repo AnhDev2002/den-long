@@ -99,6 +99,17 @@ Số liệu ở `data/presentation.json` và `rooms.introDelay`. Dòng dẫn tru
 
 10 nâng cấp bản đầu nằm trong `data/upgrades.json`. 7 cái chỉ đổi chỉ số (sát thương, tầm đánh, tốc độ...), 3 cái có cơ chế riêng: Ngọn Lửa Xuyên, Đèn Kép, Lướt Cháy.
 
+- Mỗi thẻ chỉ số có `maxStacks`: số lần tối đa lấy được trong một lượt (Lửa mạnh, Lướt nhanh, Bùng sáng rộng, Hút sáng: 2; Chém xa, Chân nhẹ, Lồng đèn dày: 3). Thẻ cơ chế riêng chỉ lấy 1 lần. Đủ lần thì thẻ không còn được rút.
+- Lửa mạnh +15% (trước là +25%). Đòn thường 8,5 sát thương, quái thường 20 máu: +25% đủ hạ quái trong 2 đòn thay vì 3 chỉ với một thẻ, nên thẻ này áp đảo. +15% phải lấy 2 thẻ (hoặc thêm Tăng sát thương ở trại) mới tới mốc đó.
+- Dọn xong phòng hồi 22 ánh sáng (trước là 20) để bù phần khó tăng sau khi giảm Lửa mạnh.
+- Phòng 4: hai đợt cuối giảm từ 9 và 14 quái xuống 8 và 10, để độ khó tăng đều từ phòng 3 lên boss.
+- Bot 300 lượt (rút 3 thẻ như game thật, xem T29 trong `docs/HANDOFF.md`): chọn ngẫu nhiên thắng 149, luôn ưu tiên Lửa mạnh 179, Hút sáng 179, Lửa xuyên 200.
+
+## Bỏ lượt và tự tạm dừng
+
+- Màn Tạm dừng có nút Về sảnh. Về sảnh hoặc Chơi lại giữa lượt thì lượt đó tính là thua: vẫn cộng Tro đã nhặt và tính một lượt chơi.
+- Rời cửa sổ hoặc chuyển tab lúc đang chơi thì game tự tạm dừng.
+
 ## Hình ảnh và âm thanh
 
 - Low-poly, toon shading có viền.

@@ -101,7 +101,7 @@ export function createGameUI({ onStart, onResume, onRestart, onCamp, onLobby, au
     resume.hidden = mode !== 'paused';
     byId('pause-settings').hidden = mode !== 'paused';
     restart.hidden = !(mode === 'paused' || results);
-    byId('result-lobby').hidden = !results;
+    byId('result-lobby').hidden = !(results || mode === 'paused');
     hud.hidden = mode !== 'paused';
     if (results) {
       byId('result-rooms').textContent = `${cleared}/${state.room.total}`;

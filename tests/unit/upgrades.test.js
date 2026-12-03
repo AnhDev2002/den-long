@@ -64,8 +64,36 @@ test('ba nâng cấp đặc biệt chỉ bật cờ và giữ lại các cờ đ
   for (const special of ['pierce', 'doubleStrike', 'fireTrail', 'pierce']) {
     const wick = run.upgrades.find((u) => u.special === special);
     const next = applyUpgrade(run, wick);
-    assert.deepEqual(next, { ...run, specials: { ...run.specials, [special]: true } });
+    const taken = { ...run.taken, [wick.id]: (run.taken?.[wick.id] ?? 0) + 1 };
+    assert.deepEqual(next, { ...run, specials: { ...run.specials, [special]: true }, taken });
     run = next;
   }
   assert.equal(original.specials, undefined);
+});
+
+test('thẻ chỉ số chỉ lấy được tới maxStacks lần trong một lượt', () => {
+  let run = loadData();
+  const card = run.upgrades.find((u) => u.id === 'lua-manh');
+  assert.ok(card.maxStacks >= 1);
+  for (let i = 0; i < card.maxStacks; i++) {
+    assert.ok(availableUpgrades(run.upgrades, run).some((u) => u.id === card.id), `lần ${i + 1} vẫn rút được`);
+    run = applyUpgrade(run, card);
+  }
+  assert.equal(run.taken[card.id], card.maxStacks);
+  assert.ok(!availableUpgrades(run.upgrades, run).some((u) => u.id === card.id), 'đủ lần thì không rút nữa');
+  // Thẻ khác vẫn rút được.
+  assert.ok(availableUpgrades(run.upgrades, run).some((u) => u.id === 'bac-dai'));
+});
+
+test('thẻ không có maxStacks thì không giới hạn', () => {
+  const catalog = [{ id: 'x', effects: [] }];
+  const run = { taken: { x: 99 } };
+  assert.equal(availableUpgrades(catalog, run).length, 1);
+});
+
+test('mọi thẻ chỉ số đều có maxStacks là số nguyên dương', () => {
+  for (const u of loadData().upgrades) {
+    if (u.special) continue;
+    assert.ok(Number.isInteger(u.maxStacks) && u.maxStacks >= 1, u.id);
+  }
 });

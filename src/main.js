@@ -11,7 +11,7 @@ import presentationData from '../data/presentation.json';
 import { LOGIC_STEP } from './core/constants.js';
 import { createLoop } from './core/loop.js';
 import { createInput } from './core/input.js';
-import { createGame, stepGame, chooseUpgrade, jumpToRoom } from './core/game.js';
+import { createGame, stepGame, chooseUpgrade, jumpToRoom, abandonRun } from './core/game.js';
 import { damageLight } from './systems/light/light.js';
 import {
   createDirector,
@@ -57,7 +57,7 @@ const director = createDirector(presentationData);
 const presentation = { phase: null, progress: 0, elapsed: 0, cycle: 0 };
 let runsStarted = 0;
 let pendingUpgrade = null; // thẻ vừa chọn, áp khi cảnh cardOutro xong
-const ui = createGameUI({ onStart: restart, onResume: resume, onRestart: restart, onCamp: openCamp, onLobby: openLobby, audio });
+const ui = createGameUI({ onStart: restart, onResume: resume, onRestart: restart, onCamp: openCamp, onLobby: leaveToLobby, audio });
 const camp = createCamp(metaData.upgrades, {
   onStart: restart,
   onBuy: item => updateSave(buyUpgrade(save, item)),
@@ -66,6 +66,20 @@ const camp = createCamp(metaData.upgrades, {
 
 let closePicker = null;
 openLobby();
+
+/** Lượt đang dở (đang chơi hoặc đang chọn thẻ) thì kết thúc như thua và ghi Tro vào bản lưu. */
+function endRunEarly() {
+  if (runId && abandonRun(state)) updateSave(finishRun(save, runId, state));
+}
+
+/** Nút Về sảnh ở màn Tạm dừng, màn kết quả và Trại. */
+function leaveToLobby() {
+  if (closePicker) closePicker();
+  closePicker = null;
+  pendingUpgrade = null;
+  endRunEarly();
+  openLobby();
+}
 
 function openLobby() {
   session = 'menu';
@@ -141,6 +155,7 @@ function resume() {
 function restart() {
   if (closePicker) closePicker();
   closePicker = null;
+  endRunEarly(); // Chơi lại từ màn Tạm dừng: vẫn giữ Tro của lượt đang dở.
   runId = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
   state = createGame(applyMeta(data, save, Math.random()));
   pendingUpgrade = null;
@@ -174,6 +189,21 @@ const loop = createLoop({
   },
 });
 
+function pauseGame() {
+  session = 'paused';
+  audio.setPaused(true);
+  ui.showScreen('paused', state);
+}
+
+/** Rời cửa sổ hoặc chuyển tab giữa lúc chơi: tự tạm dừng để quái không đánh khi người chơi không nhìn. */
+function autoPause() {
+  if (session === 'active' && state.status === 'playing') pauseGame();
+}
+window.addEventListener('blur', autoPause);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) autoPause();
+});
+
 /** Bấm phím hoặc chuột khi đang có cảnh chặn: bỏ qua cảnh (sau skipAfter giây). */
 function trySkip() {
   return session === 'active' && skipPhase(director);
@@ -204,11 +234,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code !== 'KeyP' && trySkip()) return;
   if (e.code === 'KeyP' && state.status === 'playing') {
     if (session === 'paused') resume();
-    else {
-      session = 'paused';
-      audio.setPaused(true);
-      ui.showScreen('paused', state);
-    }
+    else pauseGame();
     return;
   }
   // Phím chỉ dùng khi phát triển: bản build (GitHub Pages) không có R, K, B.

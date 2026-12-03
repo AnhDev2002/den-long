@@ -38,3 +38,13 @@ test('mô tả dùng tên chiêu đang đặt trong TEXT.skills', () => {
   assert.ok(TEXT.upgrades['lua-manh'].description.includes(TEXT.skills.attack));
   assert.ok(TEXT.upgrades['bung-sang-rong'].description.includes(TEXT.skills.burst));
 });
+
+test('mô tả thẻ nhân chỉ số ghi đúng phần trăm trong data/upgrades.json', () => {
+  const { upgrades } = loadData();
+  for (const u of upgrades) {
+    const mul = u.effects?.find((e) => e.op === 'mul');
+    if (!mul) continue;
+    const percent = Math.round(Math.abs(mul.value - 1) * 100);
+    assert.ok(TEXT.upgrades[u.id].description.includes(`${percent}%`), `${u.id}: mô tả thiếu ${percent}%`);
+  }
+});
