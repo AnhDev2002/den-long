@@ -20,6 +20,10 @@ export function createPlayer(cfg, spawn = { x: 0, z: 0 }) {
     // combo: 0 = chưa vào chuỗi, 1..n = đòn vừa vung. windup > 0: đang gồng đòn cuối.
     // idle: thời gian không đánh, quá comboResetTime thì chuỗi về 0.
     attack: { time: 0, cooldown: 0, combo: 0, windup: 0, idle: 0 },
+    // Va tường hoặc cột: contact là đang chạm trong bước này, bumpCooldown chặn 'playerBumped' dồn dập.
+    contact: false,
+    wasContact: false,
+    bumpCooldown: 0,
   };
 }
 
@@ -43,7 +47,13 @@ export function updatePlayer(p, input, dt, cfg, arena) {
   p.prevPos.x = p.pos.x;
   p.prevPos.z = p.pos.z;
 
-  p.dash.cooldown = Math.max(0, p.dash.cooldown - dt);
+  if (p.dash.cooldown > 0) {
+    p.dash.cooldown -= dt;
+    if (p.dash.cooldown <= EPSILON) {
+      p.dash.cooldown = 0;
+      events.push({ type: 'dashReady' });
+    }
+  }
   p.attack.cooldown = Math.max(0, p.attack.cooldown - dt);
   p.invulnerable = Math.max(0, p.invulnerable - dt);
 
@@ -81,7 +91,11 @@ export function updatePlayer(p, input, dt, cfg, arena) {
   const dir = dashing ? p.dash.dir : move;
   p.pos.x += dir.x * speed * dt;
   p.pos.z += dir.z * speed * dt;
+  const freeX = p.pos.x;
+  const freeZ = p.pos.z;
   clampToArena(p.pos, p.radius, arena);
+  // Tường đẩy lại nghĩa là đang chạm tường. Cột thì enemies.js > separate đánh dấu sau.
+  p.contact = Math.abs(p.pos.x - freeX) > 1e-6 || Math.abs(p.pos.z - freeZ) > 1e-6;
   if (dashing) {
     p.dash.time -= dt;
     // Về đúng 0, không để sót số thực cực nhỏ (nếu sót, mọi chỗ kiểm tra dash.time > 0 sẽ sai).
@@ -91,6 +105,23 @@ export function updatePlayer(p, input, dt, cfg, arena) {
   updateAttack(p, input, dt, cfg.attack, dashing, events);
 
   return events;
+}
+
+/**
+ * Phát 'playerBumped' khi người chơi vừa chạm tường hoặc cột (bước trước chưa chạm).
+ * Gọi sau khi quái đã đẩy người chơi ra khỏi cột. Tối đa một lần mỗi bumpCooldown giây.
+ * @param {ReturnType<typeof createPlayer>} p
+ * @param {number} dt
+ * @param {number} bumpCooldown data/feel.json > bumpCooldown
+ * @param {object[]} events
+ */
+export function updateBump(p, dt, bumpCooldown, events) {
+  p.bumpCooldown = Math.max(0, p.bumpCooldown - dt);
+  if (p.contact && !p.wasContact && p.bumpCooldown <= 0) {
+    p.bumpCooldown = bumpCooldown;
+    events.push({ type: 'playerBumped', pos: { ...p.pos } });
+  }
+  p.wasContact = p.contact;
 }
 
 /**

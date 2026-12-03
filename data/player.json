@@ -15,7 +15,6 @@
     "knockback": 3,
     "comboResetTime": 0.7,
     "finisherWindup": 0.15,
-    "finisherHitStop": 0.07,
     "combo": [
       { "damageScale": 1, "rangeScale": 1, "arcDegrees": 100, "cooldown": 0.3, "knockbackScale": 1 },
       { "damageScale": 1, "rangeScale": 1, "arcDegrees": 100, "cooldown": 0.3, "knockbackScale": 1 },

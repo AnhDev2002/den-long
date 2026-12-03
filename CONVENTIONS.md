@@ -64,12 +64,14 @@ bàn phím, chuột ──> input.read() ──> stepGame(state, input, dt) ─�
 | `state.player.attack.time` | số (giây) | > 0 nghĩa là đang vung đòn |
 | `state.player.attack.combo` | số | Chuỗi Chém lửa: 0 = chưa vào chuỗi, 1..n = đòn vừa vung (n = số đòn trong `data/player.json > attack.combo`) |
 | `state.player.attack.windup` | số (giây) | > 0 nghĩa là đang gồng đòn cuối (nhân vật đứng yên). Về 0 mà không có `attack` theo sau là đòn cuối bị lướt huỷ |
-| `state.hitStop` | số (giây) | > 0 nghĩa là đang khựng hình sau đòn cuối trúng quái: logic đứng yên, renderer nên dừng mixer và hạt |
+| `state.hitStop` | số (giây) | > 0 nghĩa là đang khựng hình sau đòn trúng quái (xem sự kiện `hitStop`): logic đứng yên, renderer nên dừng mixer và hạt |
 | `state.light.value`, `state.light.max` | số | Lượng ánh sáng (máu) |
 | `state.lightRadius` | số (mét) | **Bán kính vùng sáng. Shader đèn lồng đọc trường này.** 0 nghĩa là đèn tắt |
 | `state.player.invulnerable` | số (giây) | > 0 nghĩa là đang miễn sát thương sau khi bị đánh (nên cho nhấp nháy) |
+| `state.player.dash.cooldown` | số (giây) | > 0 nghĩa là Lướt đang hồi. Về 0 thì có sự kiện `dashReady` |
+| `state.player.contact` | boolean | Bước này người chơi đang ép vào tường hoặc cột |
 | `state.room` | `{index, total, isBoss, wave, totalWaves, nextWaveIn}` | Phòng hiện tại, đếm từ 1. `wave`: số đợt quái đã sinh (0 trong khoảng nghỉ đầu phòng). `nextWaveIn` > 0: đang đếm ngược tới đợt kế, kể cả khoảng nghỉ `rooms.introDelay` trước đợt 1 |
-| `state.enemies[]` | `{id, type, pos, prevPos, facing, hp, maxHp, radius, spawnTime, hitTime, fuse}` | Quái còn sống. `spawnTime` > 0: đang hiện hình (0,6 giây). `hitTime` > 0: vừa trúng đòn. `fuse` ≥ 0: Bóng Nổ đã châm ngòi |
+| `state.enemies[]` | `{id, type, pos, prevPos, facing, hp, maxHp, radius, spawnTime, hitTime, fuse, stagger}` | Quái còn sống. `spawnTime` > 0: đang hiện hình (0,6 giây). `hitTime` > 0: vừa trúng đòn. `fuse` ≥ 0: Bóng Nổ đã châm ngòi. `stagger` > 0: đang khựng vì trúng đòn (đứng yên, không đánh; chỉ Bóng Bò, Bóng Phun, Bóng Nổ), nên cho nảy hoặc giật người lại |
 | Boss (`type: 'boss'`) có thêm | `phase`, `shielded`, `exposedTime`, `windup`, `enraged`, `draining` | `phase`: `'shielded'` (còn cột, miễn sát thương) hoặc `'exposed'` (lộ điểm yếu, đứng choáng). `windup` > 0: đang gồng đập đất. `draining`: đang hút ánh sáng người chơi |
 | Cột (`type: 'pillar'`) | `ownerId` | Cột Bóng Tối của boss có id này. Cột đứng yên, không bị đẩy |
 | `state.projectiles[]` | `{id, owner, pos, prevPos, radius}` | Đạn. `owner` là `'enemy'` (đạn bóng) hoặc `'player'` (tia lửa của Ngọn Lửa Xuyên) |
@@ -104,16 +106,19 @@ bàn phím, chuột ──> input.read() ──> stepGame(state, input, dt) ─�
 | `type` | Trường kèm theo | Khi nào |
 | --- | --- | --- |
 | `dash` | `pos`, `dir` | Bắt đầu lướt |
+| `dashReady` | | Lướt vừa hồi xong (một lần mỗi lần hồi) |
+| `playerBumped` | `pos` | Người chơi vừa va vào tường hoặc cột. Ép tường liên tục chỉ phát một lần; tối đa một lần mỗi `feel.bumpCooldown` giây |
 | `attack` | `origin`, `facing`, `range`, `arcDegrees`, `damage`, `knockback`, `comboStep`, `finisher` | Vung một đòn. `comboStep`: đòn thứ mấy của chuỗi (1..n). `finisher: true` ở đòn cuối |
 | `finisherWindup` | `pos`, `facing`, `duration` | Bắt đầu gồng đòn cuối; `attack` với `finisher: true` tới sau `duration` giây, trừ khi người chơi lướt huỷ |
-| `hitStop` | `duration` | Đòn cuối trúng ít nhất một quái: logic đứng yên `duration` giây |
+| `hitStop` | `duration`, `strength` | Logic đứng yên `duration` giây. `strength: 'light'`: đòn 1..n-1 của chuỗi trúng quái. `strength: 'heavy'`: đòn cuối hoặc Bùng sáng trúng quái, hoặc giết Cột Bóng Tối hay Người Nuốt Đèn. Tối đa một sự kiện mỗi bước (lấy mức lớn nhất). Người chơi bị đánh thì không có |
 | `lightBurst` | `pos`, `radius`, `damage` | Dùng chiêu bùng sáng thành công |
 | `lightBurstFailed` | | Không đủ sáng để bùng |
 | `lightOut` | | Hết sáng, thua |
 | `playerHit` | `damage`, `source`, `pos` | Người chơi mất ánh sáng. `source`: loại quái, `'projectile'` hoặc `'explosion'` |
 | `enemyAttack` | `id`, `pos`, `facing` | Quái cận chiến vung đòn |
-| `enemyDamaged` | `id`, `pos`, `damage` | Quái trúng đòn |
-| `enemyKilled` | `id`, `enemyType`, `pos` | Quái chết (không tính Bóng Nổ tự nổ) |
+| `enemyDamaged` | `id`, `pos`, `damage`, `dir`, `heavy` | Quái trúng đòn. `dir {x, z}`: hướng đòn, vector đơn vị từ người đánh (hoặc tâm Bùng sáng, ô lửa, hướng bay của tia lửa) tới quái. `heavy`: đòn cuối hoặc Bùng sáng |
+| `enemyKilled` | `id`, `enemyType`, `pos`, `dir`, `byBurst` | Quái chết (không tính Bóng Nổ tự nổ). `dir`: hướng của đòn kết liễu (đã chuẩn hoá). `byBurst`: chết vì Bùng sáng |
+| `enemySpawned` | `id`, `enemyType`, `pos` | Một quái bắt đầu hiện hình (mỗi quái một sự kiện, cả boss, cột và Bóng Bò boss gọi ra) |
 | `projectileFired` | `owner`, `pos` | Có đạn mới |
 | `fuseStarted` | `id`, `pos` | Bóng Nổ châm ngòi |
 | `explosion` | `id`, `pos`, `radius` | Bóng Nổ nổ |

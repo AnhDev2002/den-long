@@ -23,6 +23,7 @@ export function loadData({ introDelay = false } = {}) {
     enemies: loadJson('enemies'),
     upgrades: loadJson('upgrades'),
     rooms,
+    feel: loadJson('feel'),
   };
 }
 

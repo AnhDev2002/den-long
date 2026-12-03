@@ -33,6 +33,8 @@ export function createEnemy(type, cfg, pos, rng) {
     radius: cfg.radius,
     spawnTime: SPAWN_TIME,
     hitTime: 0,
+    stagger: 0, // > 0: đang khựng vì trúng đòn, không di chuyển, không đánh, không châm ngòi
+    staggerable: Boolean(cfg.staggerable),
     // Hồi chiêu ban đầu ngẫu nhiên để quái không đánh cùng một nhịp.
     cooldown: 0.4 + rng() * (cfg.attackCooldown ?? cfg.fireCooldown ?? 1),
     strafe: rng() < 0.5 ? -1 : 1,
@@ -47,6 +49,14 @@ export function createEnemy(type, cfg, pos, rng) {
   };
 }
 
+/**
+ * Sự kiện 'enemySpawned' cho quái vừa bắt đầu hiện hình.
+ * @param {ReturnType<typeof createEnemy>} enemy
+ */
+export function spawnedEvent(enemy) {
+  return { type: 'enemySpawned', id: enemy.id, enemyType: enemy.type, pos: { ...enemy.pos } };
+}
+
 /** Cấp id cho quái và đạn sinh ra giữa trận (boss gọi). */
 export function nextEnemyId() {
   return nextId++;
@@ -58,29 +68,50 @@ function gap(a, ra, b, rb) {
 }
 
 /**
- * Gây sát thương cho quái. Quái đang hiện hình thì miễn sát thương.
- * @returns {boolean} true nếu đòn này giết quái.
+ * @typedef {object} Hit Một đòn trúng quái.
+ * @property {{x: number, z: number}} dir Hướng đòn, vector đơn vị (từ người đánh tới quái).
+ * @property {number} [knock] Lực đẩy lùi theo dir (mét/giây). Không có = không đẩy.
+ * @property {boolean} [heavy] Đòn nặng (đòn cuối chuỗi, Bùng sáng).
+ * @property {number} [stagger] Số giây quái bị khựng (chỉ quái staggerable). Không có = không khựng.
+ * @property {boolean} [burst] Đòn đến từ Bùng sáng.
  */
-export function damageEnemy(enemy, amount, events, knock = null) {
-  if (enemy.dead || enemy.spawnTime > 0) return false;
+
+/**
+ * Gây sát thương cho quái. Quái đang hiện hình thì miễn sát thương.
+ * @param {ReturnType<typeof createEnemy>} enemy
+ * @param {number} amount
+ * @param {object[]} events
+ * @param {Hit} hit
+ * @returns {'hit' | 'killed' | null} 'hit' hoặc 'killed' nếu đòn gây sát thương, null nếu không
+ *   (quái đã chết, đang hiện hình, hoặc boss đang được che chắn).
+ */
+export function damageEnemy(enemy, amount, events, hit) {
+  if (enemy.dead || enemy.spawnTime > 0) return null;
   if (enemy.shielded) {
     events.push({ type: 'enemyBlocked', id: enemy.id, pos: { ...enemy.pos } });
-    return false;
+    return null;
   }
   const dealt = amount * enemy.damageTakenMultiplier;
+  const heavy = Boolean(hit.heavy);
   enemy.hp -= dealt;
   enemy.hitTime = HIT_FLASH_TIME;
-  if (knock && !enemy.isStatic) {
-    const k = 1 - enemy.knockbackResist;
-    enemy.knock.x += knock.x * k;
-    enemy.knock.z += knock.z * k;
+  if (hit.knock && !enemy.isStatic) {
+    const k = hit.knock * (1 - enemy.knockbackResist);
+    enemy.knock.x += hit.dir.x * k;
+    enemy.knock.z += hit.dir.z * k;
   }
-  events.push({ type: 'enemyDamaged', id: enemy.id, pos: { ...enemy.pos }, damage: dealt });
+  if (hit.stagger > 0 && enemy.staggerable) enemy.stagger = Math.max(enemy.stagger, hit.stagger);
+  events.push({
+    type: 'enemyDamaged', id: enemy.id, pos: { ...enemy.pos }, damage: dealt, dir: { ...hit.dir }, heavy,
+  });
   if (enemy.hp <= 0) {
     enemy.dead = true;
-    return true;
+    // game.js đọc hai trường này khi phát 'enemyKilled'.
+    enemy.killDir = { ...hit.dir };
+    enemy.killedByBurst = Boolean(hit.burst);
+    return 'killed';
   }
-  return false;
+  return 'hit';
 }
 
 /**
@@ -102,6 +133,10 @@ export function updateEnemies(state, dt, hurtPlayer, events) {
       continue;
     }
     e.cooldown = Math.max(0, e.cooldown - dt);
+    // Khựng vì trúng đòn: không tự di chuyển, không đánh, không châm ngòi.
+    // Vẫn bị đẩy lùi, và ngòi đã châm vẫn cháy tiếp.
+    const staggered = e.stagger > 0;
+    if (staggered) e.stagger = Math.max(0, e.stagger - dt);
 
     const cfg = state.data.enemies[e.type];
     const dx = player.pos.x - e.pos.x;
@@ -118,6 +153,30 @@ export function updateEnemies(state, dt, hurtPlayer, events) {
       continue; // Cột Bóng Tối không làm gì, chỉ đứng che chắn cho boss
     } else if (e.type === 'boss') {
       ({ move, speed } = updateBoss(state, e, cfg, dt, toPlayer, edgeGap, hurtPlayer, events));
+    } else if (e.type === 'bomber') {
+      if (e.fuse < 0) {
+        if (!staggered) {
+          move = toPlayer;
+          if (edgeGap <= cfg.triggerDistance) {
+            e.fuse = cfg.fuseTime;
+            events.push({ type: 'fuseStarted', id: e.id, pos: { ...e.pos } });
+          }
+        }
+      } else {
+        speed = 0;
+        e.fuse -= dt;
+        if (e.fuse <= 0) {
+          e.dead = true;
+          e.exploded = true;
+          events.push({ type: 'explosion', id: e.id, pos: { ...e.pos }, radius: cfg.explosionRadius });
+          if (Math.hypot(dx, dz) <= cfg.explosionRadius + player.radius) {
+            hurtPlayer(cfg.lightDamage, 'explosion', events);
+          }
+          continue;
+        }
+      }
+    } else if (staggered) {
+      // Bóng Bò, Bóng Phun đang khựng: đứng yên (chỉ còn lực đẩy lùi).
     } else if (e.type === 'spitter') {
       // Giữ khoảng cách, đi vòng sang ngang, bắn khi hồi chiêu xong.
       const pref = cfg.preferredDistance;
@@ -144,26 +203,6 @@ export function updateEnemies(state, dt, hurtPlayer, events) {
           hitIds: [],
         });
         events.push({ type: 'projectileFired', id: e.id, owner: 'enemy', pos: { ...spawn } });
-      }
-    } else if (e.type === 'bomber') {
-      if (e.fuse < 0) {
-        move = toPlayer;
-        if (edgeGap <= cfg.triggerDistance) {
-          e.fuse = cfg.fuseTime;
-          events.push({ type: 'fuseStarted', id: e.id, pos: { ...e.pos } });
-        }
-      } else {
-        speed = 0;
-        e.fuse -= dt;
-        if (e.fuse <= 0) {
-          e.dead = true;
-          e.exploded = true;
-          events.push({ type: 'explosion', id: e.id, pos: { ...e.pos }, radius: cfg.explosionRadius });
-          if (Math.hypot(dx, dz) <= cfg.explosionRadius + player.radius) {
-            hurtPlayer(cfg.lightDamage, 'explosion', events);
-          }
-          continue;
-        }
       }
     } else {
       // Bóng Bò, và boss tạm thời (T14 sẽ thay hành vi boss).
@@ -230,6 +269,7 @@ function separate(state) {
         // Người chơi không đi xuyên cột.
         p.pos.x -= nx * overlap;
         p.pos.z -= nz * overlap;
+        p.contact = true;
       } else {
         a.pos.x += nx * overlap;
         a.pos.z += nz * overlap;

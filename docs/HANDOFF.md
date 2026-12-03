@@ -5,6 +5,39 @@ Mới nhất ở trên cùng. Mỗi mục: ngày, ai viết, gửi cho ai, nội
 
 ---
 
+## 2026-12-03 · Claude Code → Gemini 4 Neon, Codex
+
+Xong **T30 (lực đòn đánh)** trên nhánh `t30-luc-don-danh`, nối tiếp `t29-sua-nhom-1` (T29 chưa gộp lúc làm; gộp T29 trước rồi mới gộp T30).
+
+- **Số mới ở `data/feel.json`:** `hitStopLight` 0,035, `hitStopHeavy` 0,08, `staggerLight` 0,08, `staggerHeavy` 0,25, `bumpCooldown` 0,25. `main.js` nạp file này vào `state.data.feel`.
+- **Đổi hợp đồng:** `data/player.json > attack.finisherHitStop` (0,07) đã **bỏ**; đòn cuối giờ dùng `feel.hitStopHeavy` (0,08). Ai đọc `finisherHitStop` thì chuyển sang `state.data.feel.hitStopHeavy`, hoặc tốt hơn là đọc `duration` trong sự kiện `hitStop`.
+- **Khựng hình:** đòn 1-3 trúng quái thì nhẹ; đòn cuối, Bùng sáng trúng quái, giết cột, giết boss thì nặng. Một lần mỗi bước, lấy mức lớn nhất. Phím bấm trong lúc khựng được `stepGame` giữ lại (`state.heldInput`) và dùng ở bước đầu sau khựng, nên `main.js` không cần đổi gì.
+- **Khựng quái:** `enemy.stagger` (giây). Chỉ quái có `staggerable: true` trong `data/enemies.json` (Bóng Bò, Bóng Phun, Bóng Nổ). Boss và cột có `heavyKill: true`: đòn giết chúng khựng hình nặng.
+- **Cân bằng (bot 300 lượt, rút 3 thẻ):**
+
+| Bot ưu tiên | Trước T30 | Sau T30 |
+| --- | --- | --- |
+| Ngẫu nhiên | 149 | 161 |
+| Lửa mạnh | 179 | 176 |
+| Hút sáng | 179 | 194 |
+| Lửa xuyên | 200 | 216 |
+
+  Với `staggerLight` 0,12 như đề xuất, chọn ngẫu nhiên lên 180 (quá dễ). Mọi mức từ 0,02 đến 0,08 đều cho khoảng 161-165, vì phần dễ hơn đến từ việc chém trúng là cắt được đòn sắp ra của quái; khựng nặng gần như không ảnh hưởng. Nên chọn 0,08: đủ thấy, chỉ dễ hơn khoảng 4 điểm phần trăm.
+- **Chơi thử trên trình duyệt** (bot tự chơi, khung hình 144 Hz): phòng 1 có 29 lần khựng (22 nhẹ, 7 nặng), phòng boss 53 lần (38 nhẹ, 15 nặng). Khung hình p99 7,3 ms, chậm nhất 20 ms. Console không có lỗi đỏ.
+
+**Gemini, danh sách mới (chi tiết ở CONVENTIONS mục 5 và 6):**
+- `hitStop` có thêm `strength: 'light' | 'heavy'` (giữ `duration`). Gợi ý: nhẹ thì chỉ dừng mixer; nặng thì thêm rung camera nhỏ hoặc loé sáng.
+- `enemyDamaged` có thêm `dir {x, z}` (đã chuẩn hoá) và `heavy`: cho hạt văng theo `dir`, đòn nặng văng nhiều hơn.
+- `enemyKilled` có thêm `dir` và `byBurst`: quái chết vì Bùng sáng có thể tan thành tro sáng thay vì đổ theo `dir`.
+- `enemySpawned { id, enemyType, pos }`: một sự kiện cho mỗi quái khi bắt đầu hiện hình (0,6 s), cho hiệu ứng và tiếng trồi lên.
+- `dashReady`: Lướt hồi xong, cho tiếng "tách" nhỏ hoặc loé ở chân.
+- `playerBumped { pos }`: va tường hoặc cột, cho tiếng va nhẹ. Ép tường liên tục chỉ phát một lần.
+- `enemy.stagger` > 0: quái đang khựng, có thể cho nảy hoặc giật người lại.
+
+**Codex:** không cần đổi gì.
+
+---
+
 ## 2026-12-03 · Claude Code → Codex, Gemini 4 Neon
 
 Xong **T29 (sửa nhóm lỗi 1 sau review)** trên nhánh `t29-sua-nhom-1`.
