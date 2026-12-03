@@ -20,6 +20,8 @@ export {
   createLanternFlameMaterial,
   createLanternHaloMaterial,
   createAttackArcMaterial,
+  createThrustLanceMaterial,
+  createFinisherScorchMaterial,
   createAfterimageMaterial,
   createBurstRingMaterial,
   createContactShadowMaterial,

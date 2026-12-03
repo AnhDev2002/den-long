@@ -24,6 +24,8 @@ import {
   applyFlameColor,
   createOutlineMaterial,
   createAttackArcMaterial,
+  createThrustLanceMaterial,
+  createFinisherScorchMaterial,
   createBurstRingMaterial,
 } from './shaders/index.js';
 
@@ -132,7 +134,80 @@ export function createRenderer(canvas, initialState) {
     duration: 0.26,
     direction: 1.0,
     range: attackCfg.range,
+    step: 1,
+    facing: 0,
   };
+
+  // Mũi lửa đâm thẳng hẹp (đòn 3 chuỗi Chém lửa T24 — tầm 2,4 m, vòng cung 60°; 2 mặt chữ thập đọc rõ 3D).
+  const thrustPivot = new THREE.Group();
+  const thrustMat = createThrustLanceMaterial(PALETTE.attack, sharedUniforms);
+  const thrustHorizGeo = new THREE.PlaneGeometry(1.12, 1.0, 6, 12);
+  thrustHorizGeo.translate(0, 0.5, 0);
+  thrustHorizGeo.rotateX(Math.PI / 2);
+  const thrustHorizMesh = new THREE.Mesh(thrustHorizGeo, thrustMat);
+  thrustHorizMesh.renderOrder = 3;
+  thrustPivot.add(thrustHorizMesh);
+
+  const thrustVertGeo = new THREE.PlaneGeometry(0.76, 1.0, 4, 12);
+  thrustVertGeo.translate(0, 0.5, 0);
+  thrustVertGeo.rotateX(Math.PI / 2);
+  thrustVertGeo.rotateZ(Math.PI / 2);
+  const thrustVertMesh = new THREE.Mesh(thrustVertGeo, thrustMat);
+  thrustVertMesh.renderOrder = 3;
+  thrustPivot.add(thrustVertMesh);
+  thrustPivot.visible = false;
+  scene.add(thrustPivot);
+
+  // Sóng lửa quét rộng 180° bán kính 2,2 m cho đòn kết liễu 4 (T24 — to, dày và sáng rực hơn hẳn đòn 1–2).
+  const finisherHalfSpan = Math.PI * 0.54;
+  const finisherPivot = new THREE.Group();
+  const finisherMat = createAttackArcMaterial(0.18, 1.08, finisherHalfSpan, 0xffad38, sharedUniforms, {
+    archLift: 0.56,
+    intensity: 1.48,
+  });
+  const finisherArc = new THREE.Mesh(
+    new THREE.RingGeometry(0.18, 1.08, 64, 6, -Math.PI / 2 - finisherHalfSpan, finisherHalfSpan * 2),
+    finisherMat,
+  );
+  finisherArc.rotation.x = -Math.PI / 2;
+  finisherArc.position.y = 0.05;
+  finisherArc.renderOrder = 3;
+  finisherPivot.add(finisherArc);
+
+  const finisherFloorMat = createAttackArcMaterial(
+    0.26,
+    1.04,
+    finisherHalfSpan * 0.96,
+    0xff7020,
+    sharedUniforms,
+    { archLift: 0.20, intensity: 1.35 },
+  );
+  const finisherFloorArc = new THREE.Mesh(
+    new THREE.RingGeometry(0.26, 1.04, 48, 2, -Math.PI / 2 - finisherHalfSpan * 0.96, finisherHalfSpan * 1.92),
+    finisherFloorMat,
+  );
+  finisherFloorArc.rotation.x = -Math.PI / 2;
+  finisherFloorArc.scale.set(1, 1, 0.08);
+  finisherFloorArc.position.y = 0.032;
+  finisherFloorArc.renderOrder = 2;
+  finisherPivot.add(finisherFloorArc);
+  finisherPivot.visible = false;
+  scene.add(finisherPivot);
+
+  // Vệt cháy xém bán nguyệt 180° trên sàn sau đòn 4 (nằm dưới bossWindup, tan dần trong ~0,62 s).
+  const scorchPivot = new THREE.Group();
+  const scorchMat = createFinisherScorchMaterial();
+  const scorchMesh = new THREE.Mesh(
+    new THREE.RingGeometry(0.24, 1.02, 48, 2, -Math.PI / 2 - Math.PI * 0.52, Math.PI * 1.04),
+    scorchMat,
+  );
+  scorchMesh.rotation.x = -Math.PI / 2;
+  scorchMesh.position.y = 0.028;
+  scorchMesh.renderOrder = 1;
+  scorchPivot.add(scorchMesh);
+  scorchPivot.visible = false;
+  scene.add(scorchPivot);
+  const scorchAnim = { active: false, age: 0, duration: 0.62 };
 
   // Vòng sóng chiêu bùng sáng.
   const burstMat = createBurstRingMaterial(PALETTE.burst);
@@ -150,10 +225,33 @@ export function createRenderer(canvas, initialState) {
   let prevLightValue = initialState.light.value;
   let burstSpentThisFrame = false;
   let wasMenuScene = false;
+  let t31VfxEnabled = true;
   let lastReducedMotion =
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
       ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
       : false;
+
+  // Phím F4 (chỉ khi chạy dev — import.meta.env.DEV): bật/tắt toàn bộ hiệu ứng T31/T31b để so trước/sau ngay trong game.
+  if (import.meta.env.DEV && typeof window !== 'undefined') {
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.code !== 'F4' || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+        e.preventDefault();
+        t31VfxEnabled = !t31VfxEnabled;
+        enemyRenderer.setVfxEnabled(t31VfxEnabled);
+        if (!t31VfxEnabled) {
+          combatVfx.clear();
+          thrustPivot.visible = false;
+          finisherPivot.visible = false;
+          scorchAnim.active = false;
+          scorchPivot.visible = false;
+        }
+        console.info('[DEV] Hiệu ứng T31 (F4):', t31VfxEnabled ? 'BẬT' : 'TẮT');
+      },
+      true,
+    );
+  }
 
   // Dùng lại toàn bộ object tính toán để không tạo rác (GC) mỗi khung hình.
   const raycaster = new THREE.Raycaster();
@@ -195,20 +293,44 @@ export function createRenderer(canvas, initialState) {
   function handleEvents(events) {
     for (let i = 0; i < events.length; i++) {
       const e = events[i];
-      if (e.type === 'lightBurst') {
+      if (e.type === 'roomStarted') {
+        scorchAnim.active = false;
+        scorchPivot.visible = false;
+      } else if (e.type === 'lightBurst') {
         burstAnim.start = elapsedTime;
         burstAnim.radius = e.radius;
         burstAnim.x = e.pos.x;
         burstAnim.z = e.pos.z;
         burstSpentThisFrame = true;
       } else if (e.type === 'attack') {
-        playerRig.slashVariant = 1 - playerRig.slashVariant;
+        const step = e.comboStep || (e.finisher ? 4 : 1);
+        playerRig.slashVariant = step === 2 ? 1 : step === 1 ? 0 : 1 - playerRig.slashVariant;
+        playerRig.activeComboStep = step;
         playerRig.pendingAttackRestart = true;
 
         slashAnim.active = true;
         slashAnim.age = 0;
-        slashAnim.direction = playerRig.slashVariant === 0 ? 1.0 : -1.0;
+        slashAnim.step = step;
+        slashAnim.facing = e.facing ?? 0;
+        slashAnim.direction = step === 2 ? -1.0 : 1.0;
         slashAnim.range = e.range || attackCfg.range;
+        slashAnim.duration = step === 4 ? 0.36 : step === 3 ? 0.26 : 0.25;
+
+        if (t31VfxEnabled && (step === 4 || e.finisher)) {
+          // Đòn kết liễu 4: để lại vệt cháy xém bán nguyệt 180° trên sàn tan dần trong ~0,62 s + rung camera nhẹ!
+          scorchAnim.active = true;
+          scorchAnim.age = 0;
+          scorchAnim.duration = 0.62;
+          if (e.origin) {
+            scorchPivot.position.set(e.origin.x, 0, e.origin.z);
+          }
+          scorchPivot.rotation.y = e.facing ?? 0;
+          const sr = e.range || 2.2;
+          scorchPivot.scale.set(sr, 1, sr);
+          scorchMat.uniforms.uProgress.value = 0.01;
+          scorchPivot.visible = true;
+          triggerCameraShake(lastReducedMotion ? 0.02 : 0.085, 0.16);
+        }
       } else if (e.type === 'dash') {
         playerRig.pendingDashRestart = true;
         if (e.dir) {
@@ -219,17 +341,21 @@ export function createRenderer(canvas, initialState) {
         }
         playerRig.ghostEmitTimer = 0;
       } else if (e.type === 'hitStop') {
-        // Rung camera nhẹ/nặng theo strength của sự kiện hitStop (nhẹ cho đòn thường, nặng cho đòn cuối/Bùng sáng/phá Cột).
-        if (e.strength === 'heavy') {
-          triggerCameraShake(lastReducedMotion ? 0.03 : 0.14, 0.22);
-        } else {
-          triggerCameraShake(lastReducedMotion ? 0.0 : 0.028, 0.075);
+        if (t31VfxEnabled) {
+          // Rung camera nhẹ/nặng theo strength của sự kiện hitStop (nhẹ cho đòn thường, nặng cho đòn cuối/Bùng sáng/phá Cột).
+          if (e.strength === 'heavy') {
+            triggerCameraShake(lastReducedMotion ? 0.03 : 0.15, 0.22);
+          } else {
+            triggerCameraShake(lastReducedMotion ? 0.0 : 0.032, 0.08);
+          }
         }
       }
     }
     environmentRenderer.handleEvents(events);
     enemyRenderer.handleEvents(events);
-    combatVfx.handleEvents(events, lanternWorldPos, slashAnim.direction);
+    if (t31VfxEnabled) {
+      combatVfx.handleEvents(events, lanternWorldPos, slashAnim.direction);
+    }
     transitionCtrl.handleEvents(events);
   }
 
@@ -265,6 +391,10 @@ export function createRenderer(canvas, initialState) {
         combatVfx.clear();
         slashAnim.active = false;
         attackPivot.visible = false;
+        thrustPivot.visible = false;
+        finisherPivot.visible = false;
+        scorchAnim.active = false;
+        scorchPivot.visible = false;
         burstAnim.start = -1;
         burstRing.visible = false;
         sharedUniforms.uBurstIntensity.value = 0;
@@ -298,7 +428,7 @@ export function createRenderer(canvas, initialState) {
       prevLightValue = curLightVal;
       burstSpentThisFrame = false;
 
-      updateCharacterGameplay(playerRig, state, simDt, x, z, timing.forceDeathClip);
+      updateCharacterGameplay(playerRig, state, simDt, x, z, timing.forceDeathClip, t31VfxEnabled);
       updateDashAfterimages(playerRig, simDt);
 
       const bodyVisible =
@@ -345,12 +475,19 @@ export function createRenderer(canvas, initialState) {
       smoothedRadius = displayRadius;
     }
 
-    // 4. Hiệu ứng lửa lập loè nhẹ theo thời gian (hoặc lập loè cạn bấc khi 'defeat').
+    // 4. Hiệu ứng lửa lập loè nhẹ theo thời gian (hoặc lập loè cạn bấc khi 'defeat', sáng dần lúc gồng đòn 4).
     const aliveScale = Math.min(1, displayRadius / 0.6) * tr.flameVisibility;
     const menuClock = isMenu && Number.isFinite(presentation?.elapsed) ? presentation.elapsed : elapsedTime;
     computeFlicker(menuClock, aliveScale, flickerOut);
+    const finisherWindupCfg = state.data?.player?.attack?.finisherWindup ?? 0.15;
+    const windupBoost =
+      t31VfxEnabled && !isMenu && state.player.attack.windup > 0 && state.player.dash.time <= 0
+        ? Math.max(0, Math.min(1, 1 - state.player.attack.windup / Math.max(0.05, finisherWindupCfg)))
+        : 0;
     const activeFlicker =
-      tr.flickerOverride >= 0 ? tr.flickerOverride : flickerOut.intensity + tr.menuFlameBoost;
+      tr.flickerOverride >= 0
+        ? tr.flickerOverride
+        : flickerOut.intensity + tr.menuFlameBoost + windupBoost * 0.58;
 
     // Cập nhật môi trường trước (sảnh 'menu' luôn hiển thị sàn Phòng 1 — Cổng thành ngầm),
     // sau đó mới ghi đè uFogNear/uFogFar của pha chuyển cảnh để không bị rebuildRoom ghi đè lại.
@@ -359,39 +496,72 @@ export function createRenderer(canvas, initialState) {
     sharedUniforms.uTime.value = menuClock;
     sharedUniforms.uLightPos.value.copy(effectiveLightPos);
     sharedUniforms.uLightRadius.value =
-      displayRadius * (tr.flickerOverride >= 0 ? 1.0 : flickerOut.radiusFactor);
+      displayRadius * (tr.flickerOverride >= 0 ? 1.0 : flickerOut.radiusFactor * (1 + windupBoost * 0.08));
     sharedUniforms.uFlicker.value = activeFlicker;
     if (tr.hasOverride) {
       sharedUniforms.uFogNear.value = tr.fogNear;
       sharedUniforms.uFogFar.value = tr.fogFar;
     }
-    applyFlameColor(sharedUniforms.uLightColor.value, Math.min(1, flickerOut.warmth + tr.warmthBoost));
+    applyFlameColor(
+      sharedUniforms.uLightColor.value,
+      Math.min(1, flickerOut.warmth + tr.warmthBoost + windupBoost * 0.25),
+    );
 
     if (!isMenu) {
       // Cập nhật quái, Boss, đạn, ô lửa và hệ thống VFX chiến đấu (tự đóng băng toàn bộ hạt khi simDt === 0).
       enemyRenderer.update(state, alpha, simDt, elapsedTime);
-      combatVfx.update(
-        state,
-        alpha,
-        simDt,
-        elapsedTime,
-        lanternWorldPos,
-        enemyRenderer.isBossWindingUp(),
-        false,
-        timing.reducedMotion,
-      );
+      const bossWindingUp = enemyRenderer.isBossWindingUp();
+      const fxDim = bossWindingUp ? 0.18 : 1.0;
 
-      // 5. Vệt lửa Hỏa Trảm uốn cong theo chiều chém trái/phải.
+      if (t31VfxEnabled) {
+        combatVfx.update(
+          state,
+          alpha,
+          simDt,
+          elapsedTime,
+          lanternWorldPos,
+          bossWindingUp,
+          false,
+          timing.reducedMotion,
+        );
+      }
+
+      // 5. Vệt lửa chuỗi Chém lửa 4 đòn (T24): đòn 1–2 liềm lửa, đòn 3 mũi giáo 2,4 m, đòn 4 sóng lửa 180°.
+      attackPivot.visible = false;
+      thrustPivot.visible = false;
+      finisherPivot.visible = false;
       if (slashAnim.active) {
         slashAnim.age += simDt;
-        const swingDur = Math.min(0.27, (state.data?.player?.attack?.cooldown ?? 0.35) * 0.80);
-        const phase = slashAnim.age / Math.max(0.16, swingDur);
+        const swingDur = Math.max(0.18, slashAnim.duration);
+        const phase = slashAnim.age / swingDur;
         if (phase >= 1) {
           slashAnim.active = false;
-          attackPivot.visible = false;
           attackMat.uniforms.uSwingPhase.value = 0;
           floorSlashMat.uniforms.uSwingPhase.value = 0;
+          thrustMat.uniforms.uSwingPhase.value = 0;
+          finisherMat.uniforms.uSwingPhase.value = 0;
+          finisherFloorMat.uniforms.uSwingPhase.value = 0;
+        } else if (t31VfxEnabled && slashAnim.step === 3) {
+          // Đòn 3: mũi lửa hẹp dài 2,4 m đâm thẳng về trước.
+          thrustPivot.visible = true;
+          thrustPivot.position.set(x, 0.72, z);
+          thrustPivot.rotation.y = slashAnim.facing;
+          thrustPivot.scale.set(1, 1, slashAnim.range || 2.4);
+          thrustMat.uniforms.uSwingPhase.value = phase;
+          thrustMat.uniforms.uDimFactor.value = fxDim;
+        } else if (t31VfxEnabled && slashAnim.step === 4) {
+          // Đòn 4: sóng lửa 180° bán kính 2,2 m to và rực hơn hẳn đòn 1–2.
+          finisherPivot.visible = true;
+          finisherPivot.position.set(x, 0, z);
+          finisherPivot.rotation.y = slashAnim.facing;
+          const rScale = slashAnim.range || 2.2;
+          finisherPivot.scale.set(rScale, 1, rScale);
+          finisherMat.uniforms.uDirection.value = 1.0;
+          finisherMat.uniforms.uSwingPhase.value = phase;
+          finisherFloorMat.uniforms.uDirection.value = 1.0;
+          finisherFloorMat.uniforms.uSwingPhase.value = phase;
         } else {
+          // Đòn 1–2 (hoặc chế độ tắt T31 bằng F4): vệt liềm lửa 100° trái/phải.
           attackPivot.visible = true;
           attackPivot.position.set(x, 0, z);
           attackPivot.rotation.y = state.player.facing;
@@ -403,8 +573,23 @@ export function createRenderer(canvas, initialState) {
           floorSlashMat.uniforms.uDirection.value = slashAnim.direction;
           floorSlashMat.uniforms.uSwingPhase.value = phase;
         }
+      }
+
+      // 5b. Vệt cháy xém sàn sau đòn 4 (tan trong ~0,62 s, đóng băng khi hitStop > 0, làm mờ khi bossWindup).
+      if (t31VfxEnabled && scorchAnim.active) {
+        scorchAnim.age += simDt;
+        const sp = scorchAnim.age / scorchAnim.duration;
+        if (sp >= 1) {
+          scorchAnim.active = false;
+          scorchPivot.visible = false;
+          scorchMat.uniforms.uProgress.value = 1.0;
+        } else {
+          scorchPivot.visible = true;
+          scorchMat.uniforms.uProgress.value = sp;
+          scorchMat.uniforms.uDimFactor.value = fxDim;
+        }
       } else {
-        attackPivot.visible = false;
+        scorchPivot.visible = false;
       }
 
       // 6. Vòng bùng sáng và ánh sáng lan toả trên sàn/tường.

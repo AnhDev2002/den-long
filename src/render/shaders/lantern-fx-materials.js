@@ -137,6 +137,7 @@ uniform float uSwingPhase;
 uniform float uTime;
 uniform float uInnerR;
 uniform float uOuterR;
+uniform float uArchLift;
 
 varying vec2 vLocalPos;
 varying float vSweepCoord;
@@ -153,9 +154,9 @@ void main() {
   float s = clamp(normA * uDirection * 0.5 + 0.5, 0.0, 1.0);
 
   // Uốn cong dải lửa trong không gian 3D: vút từ ngang hông lên tầm đèn rồi vòng chéo xuống theo đà chém!
-  float archLift = sin(s * 3.14159265) * 0.34;
+  float archLift = sin(s * 3.14159265) * uArchLift;
   float diagonalTilt = (0.5 - s) * 0.24;
-  float flameWave = sin(s * 14.0 - uTime * 28.0) * 0.045 * radial;
+  float flameWave = sin(s * 14.0 - uTime * 28.0) * 0.048 * radial;
   pos.z += (0.52 + archLift + diagonalTilt) * mix(0.45, 1.0, radial) + flameWave;
 
   // Uốn bán kính theo đường xoắn lưỡi liềm để vệt lửa ôm cong tự nhiên quanh quỹ đạo đèn lồng.
@@ -173,6 +174,7 @@ const SLASH_FRAGMENT = /* glsl */ `
 uniform float uSwingPhase;
 uniform float uTime;
 uniform vec3 uColor;
+uniform float uIntensity;
 
 varying vec2 vLocalPos;
 varying float vSweepCoord;
@@ -217,12 +219,19 @@ void main() {
   vec3 col = mix(deepEmber, warmFlame, clamp(bodyPos * 0.85 + razorCrest * 0.5, 0.0, 1.0));
   col = mix(col, whiteHot, clamp(razorCrest * 0.72 + tipFlare * 0.85, 0.0, 1.0));
 
-  gl_FragColor = vec4(col * 1.45, clamp(alpha, 0.0, 0.98));
+  gl_FragColor = vec4(col * (1.45 * uIntensity), clamp(alpha * uIntensity, 0.0, 0.98));
 }
 `;
 
-/** Vệt lửa Hỏa Trảm uốn cong 3D theo chiều chém trái/phải xen kẽ. */
-export function createAttackArcMaterial(innerR, outerR, halfSpan, color, sharedUniforms) {
+/** Vệt lửa Hỏa Trảm uốn cong 3D theo chiều chém trái/phải xen kẽ (hoặc sóng lửa 180° cho đòn 4). */
+export function createAttackArcMaterial(
+  innerR,
+  outerR,
+  halfSpan,
+  color,
+  sharedUniforms,
+  options = {},
+) {
   const mat = new THREE.ShaderMaterial({
     vertexShader: SLASH_VERTEX,
     fragmentShader: SLASH_FRAGMENT,
@@ -236,6 +245,8 @@ export function createAttackArcMaterial(innerR, outerR, halfSpan, color, sharedU
       uHalfSpan: { value: halfSpan },
       uInnerR: { value: innerR },
       uOuterR: { value: outerR },
+      uArchLift: { value: options.archLift ?? 0.34 },
+      uIntensity: { value: options.intensity ?? 1.0 },
       uTime: { value: sharedUniforms ? sharedUniforms.uTime.value : 0.0 },
       uColor: { value: new THREE.Color(color) },
     },
@@ -244,6 +255,164 @@ export function createAttackArcMaterial(innerR, outerR, halfSpan, color, sharedU
     bindSharedUniforms(mat, sharedUniforms, ['uTime']);
   }
   return mat;
+}
+
+// ---------------------------------------------------------------------------
+// Mũi lửa đâm thẳng hẹp cho đòn 3 chuỗi Chém lửa (T24 — tầm 2,4 m, vòng cung 60°)
+// ---------------------------------------------------------------------------
+const THRUST_VERTEX = /* glsl */ `
+uniform float uSwingPhase;
+uniform float uTime;
+
+varying vec2 vUv;
+
+void main() {
+  vUv = uv;
+  vec3 pos = position;
+  // Phóng vọt nhanh dọc trục +Z trong 30% đầu rồi giữ thân lửa sắc nhọn đang tan dần.
+  float extend = 1.0 - pow(1.0 - clamp(uSwingPhase / 0.28, 0.0, 1.0), 3.0);
+  float widthShrink = 1.0 - smoothstep(0.45, 1.0, uSwingPhase) * 0.62;
+  float ripple = sin(uv.y * 18.0 - uTime * 38.0) * 0.035 * uv.y;
+  pos.x = pos.x * widthShrink + ripple;
+  pos.y = pos.y * widthShrink;
+  pos.z *= mix(0.20, 1.04, extend);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+}
+`;
+
+const THRUST_FRAGMENT = /* glsl */ `
+uniform float uSwingPhase;
+uniform float uTime;
+uniform vec3 uColor;
+uniform float uDimFactor;
+
+varying vec2 vUv;
+
+void main() {
+  if (uSwingPhase <= 0.001 || uSwingPhase >= 0.999) discard;
+
+  // vUv.y: 0 = gốc tay đèn lồng, 1 = mũi giáo lửa ở 2,4 m; vUv.x: 0..1 ngang bề rộng mũi lửa.
+  float along = vUv.y;
+  float side = abs(vUv.x * 2.0 - 1.0);
+
+  // Dáng mũi thương hẹp nhọn về phía trước, phình sắc gần phần đầu (along ~ 0.65) như giáo lửa.
+  float flick = 0.09 * sin(along * 26.0 - uTime * 42.0) + 0.05 * cos(along * 41.0 + uTime * 31.0);
+  float halfWidth = mix(0.28, 0.96, smoothstep(0.0, 0.56, along))
+                  * pow(clamp(1.0 - max(0.0, along - 0.42) / 0.58, 0.0, 1.0), 0.72)
+                  + flick * (1.0 - along * 0.45);
+
+  float tailCut = smoothstep(0.18, 0.98, uSwingPhase) * 0.72;
+  float alongMask = smoothstep(tailCut - 0.12, tailCut + 0.14, along)
+                  * (1.0 - smoothstep(0.95, 1.0, along));
+
+  float bodyMask = 1.0 - smoothstep(halfWidth - 0.16, halfWidth + 0.04, side);
+  float spine = exp(-side * 7.5) * smoothstep(0.02, 0.25, along) * (1.0 - smoothstep(0.88, 1.0, along));
+  float tipHot = smoothstep(0.55, 0.94, along) * bodyMask;
+
+  float fadeOut = 1.0 - smoothstep(0.54, 1.0, uSwingPhase);
+  float alpha = (bodyMask * 0.78 + spine * 0.95 + tipHot * 0.55) * alongMask * fadeOut * uDimFactor;
+  if (alpha <= 0.005) discard;
+
+  vec3 emberRed = vec3(1.0, 0.28, 0.06);
+  vec3 goldFire = uColor * 1.35;
+  vec3 whiteHot = vec3(1.0, 0.98, 0.86);
+
+  vec3 col = mix(emberRed, goldFire, clamp(along * 0.75 + (1.0 - side) * 0.45, 0.0, 1.0));
+  col = mix(col, whiteHot, clamp(spine * 0.85 + tipHot * 0.65, 0.0, 1.0));
+
+  gl_FragColor = vec4(col * 1.65 * uDimFactor, clamp(alpha, 0.0, 0.98));
+}
+`;
+
+/** Vật liệu mũi lửa hẹp dài 2,4 m cho đòn 3 chuỗi Chém lửa (T24, AdditiveBlending). */
+export function createThrustLanceMaterial(color, sharedUniforms) {
+  const mat = new THREE.ShaderMaterial({
+    vertexShader: THRUST_VERTEX,
+    fragmentShader: THRUST_FRAGMENT,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uSwingPhase: { value: 0.0 },
+      uTime: { value: sharedUniforms ? sharedUniforms.uTime.value : 0.0 },
+      uColor: { value: new THREE.Color(color) },
+      uDimFactor: { value: 1.0 },
+    },
+  });
+  if (sharedUniforms) {
+    bindSharedUniforms(mat, sharedUniforms, ['uTime']);
+  }
+  return mat;
+}
+
+// ---------------------------------------------------------------------------
+// Vệt cháy xém trên sàn sau đòn 4 (180°, bán kính 2,2 m, tan trong ~0,6 s)
+// ---------------------------------------------------------------------------
+const SCORCH_VERTEX = /* glsl */ `
+varying vec2 vLocalPos;
+
+void main() {
+  vLocalPos = position.xy;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+const SCORCH_FRAGMENT = /* glsl */ `
+uniform float uProgress;
+uniform float uDimFactor;
+
+varying vec2 vLocalPos;
+
+void main() {
+  if (uProgress <= 0.001 || uProgress >= 0.999) discard;
+
+  float r = length(vLocalPos);
+  if (r < 0.24 || r > 1.02) discard;
+
+  float ang = atan(vLocalPos.x, -vLocalPos.y);
+  // Nửa vòng tròn 180° phía trước (+Z); mép hai đầu vuốt mềm tự nhiên.
+  float edgeMask = 1.0 - smoothstep(1.32, 1.60, abs(ang));
+  float radialBand = smoothstep(0.24, 0.42, r) * (1.0 - smoothstep(0.84, 1.02, r));
+  if (edgeMask * radialBand <= 0.005) discard;
+
+  // Vệt xước cháy xém & than hồng loang dọc theo cung quét 180°.
+  float streaks = 0.55 + 0.45 * sin(r * 28.0 + sin(ang * 7.0) * 1.4);
+  float emberVeins = smoothstep(0.58, 0.92, sin(ang * 11.0 + r * 14.0) * 0.5 + 0.5)
+                   * smoothstep(0.36, 0.90, r);
+
+  float heat = pow(clamp(1.0 - uProgress * 1.15, 0.0, 1.0), 1.45);
+  float fade = 1.0 - smoothstep(0.45, 1.0, uProgress);
+
+  vec3 charSoot = vec3(0.05, 0.025, 0.04);
+  vec3 emberOrange = vec3(1.0, 0.44, 0.10);
+  vec3 hotGold = vec3(1.0, 0.88, 0.48);
+
+  vec3 col = mix(charSoot, emberOrange * 1.35, clamp(heat * (0.55 + emberVeins * 0.75), 0.0, 1.0));
+  col = mix(col, hotGold * 1.45, smoothstep(0.48, 0.95, heat) * emberVeins);
+
+  float alpha = (0.62 * streaks + 0.32 * emberVeins * heat) * edgeMask * radialBand * fade * uDimFactor;
+  if (alpha <= 0.005) discard;
+
+  gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.88));
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+/** Vật liệu vệt cháy xém bán nguyệt 180° trên sàn cho đòn 4 chuỗi Chém lửa (tan trong ~0,6 s). */
+export function createFinisherScorchMaterial() {
+  return new THREE.ShaderMaterial({
+    vertexShader: SCORCH_VERTEX,
+    fragmentShader: SCORCH_FRAGMENT,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uProgress: { value: 1.0 },
+      uDimFactor: { value: 1.0 },
+    },
+  });
 }
 
 const AFTERIMAGE_VERTEX = /* glsl */ `
