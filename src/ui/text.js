@@ -88,7 +88,7 @@ export const TEXT = Object.freeze({
 
   // Thẻ nâng cấp chọn sau mỗi phòng (data/upgrades.json, khớp theo id).
   upgrades: Object.freeze({
-    'lua-manh': { name: 'Lửa mạnh', description: `${SKILLS.attack} gây thêm 25% sát thương.` },
+    'lua-manh': { name: 'Lửa mạnh', description: `${SKILLS.attack} gây thêm 15% sát thương.` },
     'bac-dai': { name: 'Chém xa', description: `Tầm ${lower(SKILLS.attack)} xa hơn 30%.` },
     'chan-nhe': { name: 'Chân nhẹ', description: 'Đi nhanh hơn 15%.' },
     'luot-nhanh': { name: 'Lướt nhanh', description: `Thời gian hồi ${lower(SKILLS.dash)} giảm 30%.` },

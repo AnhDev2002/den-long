@@ -53,6 +53,8 @@ bàn phím, chuột ──> input.read() ──> stepGame(state, input, dt) ─�
 | Trường | Kiểu | Ý nghĩa |
 | --- | --- | --- |
 | `state.status` | `'playing' \| 'choosing' \| 'lost' \| 'won'` | Trạng thái lượt chơi. `choosing`: đang chọn nâng cấp, logic dừng |
+| `state.abandoned` | `true` hoặc không có | Người chơi bỏ lượt (Về sảnh hoặc Chơi lại từ màn Tạm dừng). Lúc đó `status` là `'lost'` nhưng không có sự kiện `lightOut` và không chạy cảnh `defeat` |
+| `state.data.taken` | `{ [id thẻ]: số lần }` | Số lần đã lấy từng thẻ trong lượt. Thẻ đủ `maxStacks` (trong `data/upgrades.json`) không còn được rút |
 | `state.time` | số (giây) | Thời gian đã chơi trong lượt |
 | `state.arena` | `{minX, maxX, minZ, maxZ}` | Biên phòng hiện tại |
 | `state.player.pos`, `state.player.prevPos` | `{x, z}` | Vị trí bước này và bước trước (để nội suy) |

@@ -48,7 +48,8 @@ test('Khai Tâm rút đúng một thẻ theo lần rút đầu lượt, kể c�
   const save = { ...newSave(), levels: { 'khai-tam': 1 } };
   const first = applyMeta(base, save, 0);
   const last = applyMeta(base, save, .999);
-  assert.ok(near(first.player.attack.damage, base.player.attack.damage * 1.25));
+  const luaManh = base.upgrades.find((u) => u.id === 'lua-manh').effects[0].value;
+  assert.ok(near(first.player.attack.damage, base.player.attack.damage * luaManh));
   assert.deepEqual(last.specials, { fireTrail: true });
   assert.deepEqual(last.player, base.player);
   assert.equal(first.specials, undefined);

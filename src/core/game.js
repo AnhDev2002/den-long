@@ -192,6 +192,19 @@ export function chooseUpgrade(state, upgrade) {
 }
 
 /**
+ * Người chơi bỏ lượt giữa chừng (Về sảnh hoặc Chơi lại từ màn Tạm dừng).
+ * Lượt kết thúc như thua để meta.finishRun vẫn cộng Tro đã nhặt và tính một lượt chơi.
+ * @param {object} state
+ * @returns {boolean} true nếu lượt đang dở và vừa được kết thúc.
+ */
+export function abandonRun(state) {
+  if (state.status !== 'playing' && state.status !== 'choosing') return false;
+  state.status = 'lost';
+  state.abandoned = true;
+  return true;
+}
+
+/**
  * Chỉ dùng khi phát triển (phím B trong main.js): nhảy thẳng tới một phòng, ví dụ phòng boss.
  * @param {object} state
  * @param {number} index

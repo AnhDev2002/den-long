@@ -1,16 +1,22 @@
 /**
  * @typedef {{stat: string, op: 'add'|'mul', value: number}} Effect
- * @typedef {{id: string, effects?: Effect[], special?: string}} Upgrade
+ * @typedef {{id: string, effects?: Effect[], special?: string, maxStacks?: number}} Upgrade
+ * maxStacks: số lần tối đa lấy được thẻ này trong một lượt (không có = không giới hạn).
+ * Thẻ special luôn chỉ lấy được một lần.
  * Tên và mô tả hiển thị nằm ở TEXT.upgrades[id] trong src/ui/text.js.
  */
 
 /**
  * @param {Upgrade[]} upgrades Danh mục nâng cấp của game.
- * @param {{specials?: Record<string, boolean>}} runData Dữ liệu của lượt hiện tại.
+ * @param {{specials?: Record<string, boolean>, taken?: Record<string, number>}} runData Dữ liệu của lượt hiện tại.
  * @returns {Upgrade[]} Các thẻ còn có thể rút trong lượt này.
  */
 export function availableUpgrades(upgrades, runData) {
-  return upgrades.filter((upgrade) => !upgrade.special || !runData.specials?.[upgrade.special]);
+  return upgrades.filter((upgrade) => {
+    if (upgrade.special && runData.specials?.[upgrade.special]) return false;
+    const taken = runData.taken?.[upgrade.id] ?? 0;
+    return upgrade.maxStacks === undefined || taken < upgrade.maxStacks;
+  });
 }
 
 /**
@@ -57,6 +63,11 @@ export function applyUpgrade(runData, upgrade) {
   }
   if (upgrade.special) {
     next.specials = { ...next.specials, [upgrade.special]: true };
+  }
+  // Đếm số lần đã lấy thẻ để availableUpgrades bỏ thẻ đã đủ maxStacks.
+  // Nâng cấp trại (meta.js) không có id nên không bị đếm.
+  if (typeof upgrade.id === 'string') {
+    next.taken = { ...next.taken, [upgrade.id]: (next.taken?.[upgrade.id] ?? 0) + 1 };
   }
   return next;
 }

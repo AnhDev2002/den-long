@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, stepGame, chooseUpgrade } from '../../src/core/game.js';
+import { createGame, stepGame, chooseUpgrade, abandonRun } from '../../src/core/game.js';
 import { createEnemy } from '../../src/enemies/enemies.js';
 import { createRng } from '../../src/core/rng.js';
 import { damageLight } from '../../src/systems/light/light.js';
 import { applyUpgrade } from '../../src/upgrades/upgrades.js';
 import { loadData, input } from './helpers.js';
+import { finishRun, newSave } from '../../src/meta/meta.js';
 
 const DT = 1 / 60;
 
@@ -83,4 +84,29 @@ test('đòn cuối trúng quái thì khựng hình: logic đứng yên finisherH
   assert.deepEqual(e.pos, pos, 'quái vẫn di chuyển trong lúc khựng hình');
   for (let i = 0; i < 10; i++) stepGame(s, input(), DT);
   assert.ok(s.time > t, 'khựng hình xong logic phải chạy lại');
+});
+
+test('bỏ lượt giữa chừng: kết thúc như thua, Tro đã nhặt vẫn được ghi', () => {
+  const s = createGame(loadData(), { seed: 3 });
+  s.ash = 12;
+  assert.equal(abandonRun(s), true);
+  assert.equal(s.status, 'lost');
+  assert.equal(s.abandoned, true);
+  const save = finishRun(newSave(), 'run-1', s);
+  assert.equal(save.ash, 12);
+  assert.equal(save.totalRuns, 1);
+  assert.equal(save.wins, 0);
+});
+
+test('bỏ lượt lúc đang chọn thẻ cũng được, lượt đã xong thì không đổi gì', () => {
+  const choosing = createGame(loadData(), { seed: 3 });
+  choosing.status = 'choosing';
+  assert.equal(abandonRun(choosing), true);
+  for (const status of ['won', 'lost']) {
+    const s = createGame(loadData(), { seed: 3 });
+    s.status = status;
+    assert.equal(abandonRun(s), false);
+    assert.equal(s.status, status);
+    assert.equal(s.abandoned, undefined);
+  }
 });
