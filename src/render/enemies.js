@@ -298,6 +298,7 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
   let bossWindupBlinkPhase = 0;
   let bossIsWindingUp = false;
   let bossDefeatedFlag = false;
+  let vfxEnabled = true;
   let lastStateRef = null;
   let rngState = 0x9e3779b9;
 
@@ -553,7 +554,7 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
 
   /** Gửi cụm khói tan biến của bản sao quái đang ngã xuống sang pool hạt chung của combatVfx. */
   function emitDyingSmoke(x, y, z, count, spread, baseSize, hexTint) {
-    if (!combatVfx) return;
+    if (!combatVfx || !vfxEnabled) return;
     for (let i = 0; i < count; i++) {
       const angle = fastRand() * Math.PI * 2;
       const dist = fastRand() * spread;
@@ -567,11 +568,11 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
         Math.sin(angle) * (0.4 + fastRand() * 1.1),
         hexTint,
         startSize,
-        startSize * (2.15 + fastRand() * 0.65),
-        0.44 + fastRand() * 0.28,
+        startSize * (2.2 + fastRand() * 0.65),
+        0.52 + fastRand() * 0.28,
         2.8,
         0.95,
-        0.74,
+        0.84,
       );
     }
   }
@@ -646,7 +647,7 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
               }
             }
           }
-          if (combatVfx && ev.pos) {
+          if (combatVfx && vfxEnabled && ev.pos) {
             const hitY = rig?.type === 'boss' ? 1.35 : rig?.type === 'pillar' ? 1.2 : 0.58;
             combatVfx.triggerEnemyDamaged(ev.pos.x, hitY, ev.pos.z, ev.dir, Boolean(ev.heavy));
           }
@@ -815,7 +816,7 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
       } else {
         restoreRigMaterials(rig, isFlashingHit ? 1 : 0, bossExposed, bossEnraged);
 
-        const staggerVal = e.stagger > 0 ? e.stagger : 0;
+        const staggerVal = vfxEnabled && e.stagger > 0 ? e.stagger : 0;
         if (staggerVal > 0) {
           // Quái khựng khi trúng đòn (enemy.stagger > 0): nghiêng ngửa & giật nảy theo đúng hướng đòn dir!
           if (staggerVal > rig.staggerMax) rig.staggerMax = staggerVal;
@@ -910,8 +911,8 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
           rig.group.position.z,
           isBoss ? 4 : 2,
           isBoss ? 0.85 : 0.30,
-          isBoss ? 0.38 : 0.20,
-          0x6f4fa0,
+          isBoss ? 0.42 : 0.26,
+          isBoss ? 0xc28aff : 0xff8428,
         );
       }
 
@@ -1275,5 +1276,15 @@ export function createEnemyRenderer(scene, sharedUniforms, gltfLoader, onCameraS
     bossWindupBlinkPhase = 0;
   }
 
-  return { handleEvents, update, clear: clearAll, isBossWindingUp: () => bossIsWindingUp };
+  function setVfxEnabled(enabled) {
+    vfxEnabled = Boolean(enabled);
+  }
+
+  return {
+    handleEvents,
+    update,
+    clear: clearAll,
+    isBossWindingUp: () => bossIsWindingUp,
+    setVfxEnabled,
+  };
 }

@@ -5,12 +5,14 @@
 // 0 cấp phát object mỗi khung hình và tự đóng băng hoàn toàn khi simDt === 0 (state.hitStop > 0).
 
 import * as THREE from 'three';
-import { createBurstRingMaterial, createSmokePuffMaterial } from '../shaders/index.js';
+import { createBurstRingMaterial } from '../shaders/index.js';
 import {
   createStarGlintMaterial,
   createStreakMaterial,
   createToonShardMaterial,
   createVoidOrbMaterial,
+  createEmberSmokeMaterial,
+  createFloorFlashMaterial,
 } from './vfx-shaders.js';
 
 export const MAX_STREAKS = 520;
@@ -20,7 +22,8 @@ export const MAX_SHARDS = 320;
 export const MAX_ORBS = 200;
 export const MAX_TOTAL_PARTICLES = MAX_STREAKS + MAX_STARS + MAX_SMOKE + MAX_SHARDS + MAX_ORBS; // 1620 <= 2000
 
-const MAX_RINGS = 20;
+const MAX_RINGS = 22;
+const MAX_FLOOR_FLASHES = 12;
 const FWD_AXIS = new THREE.Vector3(0, 0, 1);
 
 /**
@@ -133,10 +136,10 @@ export function createParticlePools(scene, sharedUniforms) {
   let starCursor = 0;
 
   // -------------------------------------------------------------------------
-  // 3. Khói toon & bụi đá nở dần (NormalBlending, 1 draw call)
+  // 3. Khói tro toon viền cam/vàng rực tự tách khỏi nền tối (NormalBlending, 1 draw call)
   // -------------------------------------------------------------------------
-  const smokeGeo = new THREE.IcosahedronGeometry(0.55, 0);
-  const smokeMat = createSmokePuffMaterial(sharedUniforms);
+  const smokeGeo = new THREE.IcosahedronGeometry(0.58, 0);
+  const smokeMat = createEmberSmokeMaterial(sharedUniforms);
   const smokeIM = new THREE.InstancedMesh(smokeGeo, smokeMat, MAX_SMOKE);
   smokeIM.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   smokeIM.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_SMOKE * 3), 3);
@@ -278,6 +281,31 @@ export function createParticlePools(scene, sharedUniforms) {
       endR: 1.5,
       opacity: 0.9,
       delay: 0,
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // 7. Pool vầng loé sáng trên sàn (dùng cho trúng nặng, quái chết, nổ, đập đất — 0 draw call khi rảnh)
+  // -------------------------------------------------------------------------
+  const flashPlaneGeo = new THREE.PlaneGeometry(2, 2);
+  const floorFlashPool = [];
+  const activeFloorFlashes = [];
+  for (let i = 0; i < MAX_FLOOR_FLASHES; i++) {
+    const mat = createFloorFlashMaterial(0xffb84d);
+    const mesh = new THREE.Mesh(flashPlaneGeo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.y = 0.042;
+    mesh.visible = false;
+    mesh.renderOrder = 2;
+    scene.add(mesh);
+    floorFlashPool.push({
+      mesh,
+      mat,
+      age: 0,
+      duration: 0.24,
+      startR: 0.4,
+      endR: 2.0,
+      opacity: 0.9,
     });
   }
 
@@ -522,6 +550,30 @@ export function createParticlePools(scene, sharedUniforms) {
     activeRings.push(slot);
   }
 
+  function spawnFloorFlash(x, z, startR, endR, duration, hexColor, opacity = 0.88) {
+    let slot = null;
+    for (let i = 0; i < MAX_FLOOR_FLASHES; i++) {
+      if (!floorFlashPool[i].mesh.visible && activeFloorFlashes.indexOf(floorFlashPool[i]) === -1) {
+        slot = floorFlashPool[i];
+        break;
+      }
+    }
+    if (!slot) {
+      slot = activeFloorFlashes.shift() || floorFlashPool[0];
+    }
+    slot.age = 0;
+    slot.duration = Math.max(0.08, duration);
+    slot.startR = startR;
+    slot.endR = endR;
+    slot.opacity = opacity;
+    slot.mat.uniforms.uColor.value.setHex(hexColor);
+    slot.mat.uniforms.uOpacity.value = opacity;
+    slot.mesh.position.set(x, 0.042, z);
+    slot.mesh.scale.set(startR, startR, 1);
+    slot.mesh.visible = true;
+    activeFloorFlashes.push(slot);
+  }
+
   /**
    * Cập nhật toàn bộ các pool hạt. Khi simDt === 0 (state.hitStop > 0), mọi hạt tự đóng băng tại chỗ!
    * @param {number} simDt
@@ -554,6 +606,23 @@ export function createParticlePools(scene, sharedUniforms) {
       r.mat.uniforms.uOpacity.value = r.opacity * (1 - u) * dimFactor;
     }
 
+    // 1b. Cập nhật vầng loé sáng trên sàn (trúng nặng, quái chết, nổ).
+    for (let i = activeFloorFlashes.length - 1; i >= 0; i--) {
+      const fl = activeFloorFlashes[i];
+      if (!frozen) fl.age += simDt;
+      const u = fl.age / fl.duration;
+      if (u >= 1) {
+        fl.mesh.visible = false;
+        fl.mat.uniforms.uOpacity.value = 0;
+        activeFloorFlashes.splice(i, 1);
+        continue;
+      }
+      const easeOut = 1 - (1 - u) * (1 - u) * (1 - u);
+      const rad = fl.startR + (fl.endR - fl.startR) * easeOut;
+      fl.mesh.scale.set(rad, rad, 1);
+      fl.mat.uniforms.uOpacity.value = fl.opacity * (1 - u) * (1 - u * 0.35) * dimFactor;
+    }
+
     // 2. Cập nhật tia lửa & hạt dẫn hướng (streakIM).
     let liveStreaks = 0;
     for (let i = 0; i < MAX_STREAKS; i++) {
@@ -577,12 +646,12 @@ export function createParticlePools(scene, sharedUniforms) {
           const dist = Math.hypot(dx, dy, dz);
           if (dist < 0.34) {
             s.active = false;
-            // Loé thu thập nhỏ khi hạt Tro chạm đèn lồng (collect-burst) hoặc ánh sáng chạm hốc Boss!
+            // Loé thu thập rõ ràng khi hạt Tro chạm đèn lồng (collect-burst) hoặc ánh sáng chạm hốc Boss!
             if (s.popKind === 1) {
-              spawnStar(tx, ty, tz, 0xffe48c, 0.42, 0.20, 0, 0.3, 0, 1.35, 1.35, 0);
-              spawnRing(tx, 0.05, tz, 0.12, 0.62, 0.22, 0xffc966, 0.58, 0);
+              spawnStar(tx, ty, tz, 0xffe896, 0.92, 0.22, 0, 0.35, 0, 1.65, 1.35, 0);
+              spawnRing(tx, 0.05, tz, 0.16, 0.88, 0.24, 0xffd066, 0.72, 0);
             } else if (s.popKind === 2) {
-              spawnStar(tx, ty, tz, 0xc78cff, 0.46, 0.18, 0, 0.1, 0, 1.25, 1.3, 0);
+              spawnStar(tx, ty, tz, 0xd49eff, 0.88, 0.20, 0, 0.1, 0, 1.55, 1.3, 0);
             }
             continue;
           }
@@ -666,8 +735,11 @@ export function createParticlePools(scene, sharedUniforms) {
         st.z += st.vz * simDt;
       }
       const u = st.age / st.life;
-      // Nở vọt nhanh trong 22% đầu rồi thu sắc về 0 (kiểu starburst / sparkle của pixelfx).
-      const pop = u < 0.22 ? 0.45 + (st.peakScale - 0.45) * (u / 0.22) : st.peakScale * (1 - (u - 0.22) / 0.78);
+      // Nở vọt tức thì trong 16% đầu rồi rút mượt về 0: rõ mắt >= 0,12 s nhưng không che thân quái quá 0,1 s.
+      const pop =
+        u < 0.16
+          ? 0.62 + (st.peakScale - 0.62) * (u / 0.16)
+          : st.peakScale * (1 - (u - 0.16) / 0.84);
       const tw = st.twinkle > 0 ? 0.68 + 0.32 * Math.sin(st.age * st.twinkle + st.phase) : 1.0;
       const curSize = Math.max(0.01, st.size * pop * tw);
       tmpPos.set(st.x, st.y, st.z);
@@ -676,7 +748,7 @@ export function createParticlePools(scene, sharedUniforms) {
       tmpMat4.compose(tmpPos, tmpQuat, tmpScale);
       starIM.setMatrixAt(liveStars, tmpMat4);
 
-      const lum = st.brightness * (1 - u * u) * tw * dimFactor;
+      const lum = st.brightness * (1 - u) * (1 - u * 0.45) * tw * dimFactor;
       tmpColor.setRGB(st.r * lum, st.g * lum, st.b * lum);
       starIM.setColorAt(liveStars, tmpColor);
       liveStars++;
@@ -895,6 +967,11 @@ export function createParticlePools(scene, sharedUniforms) {
       activeRings[i].mat.uniforms.uOpacity.value = 0;
     }
     activeRings.length = 0;
+    for (let i = 0; i < activeFloorFlashes.length; i++) {
+      activeFloorFlashes[i].mesh.visible = false;
+      activeFloorFlashes[i].mat.uniforms.uOpacity.value = 0;
+    }
+    activeFloorFlashes.length = 0;
     streakIM.count = 0;
     streakIM.visible = false;
     starIM.count = 0;
@@ -916,6 +993,7 @@ export function createParticlePools(scene, sharedUniforms) {
     spawnShard,
     spawnOrb,
     spawnRing,
+    spawnFloorFlash,
     update,
     clear,
   };

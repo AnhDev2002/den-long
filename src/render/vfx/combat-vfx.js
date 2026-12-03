@@ -245,6 +245,7 @@ export function createCombatVfx(scene, sharedUniforms) {
   let suppressProjSplash = false;
   let drainEmitAcc = 0;
   let fuseEmitAcc = 0;
+  let windupEmitAcc = 0;
   let lastStateRef = null;
 
   function clearTrackedProjectiles() {
@@ -259,7 +260,7 @@ export function createCombatVfx(scene, sharedUniforms) {
   // CÁC HÀM BIÊN ĐẠO HIỆU ỨNG CHIẾN ĐẤU (LẤY CẢM HỨNG PIXELFX)
   // =========================================================================
 
-  /** Quái trúng đòn: sao nổ sắc + tia lửa văng theo dir, nhân dày & mảnh vỡ khi heavy. */
+  /** Quái trúng đòn (T31b): chớp sáng rõ >= 40 px (>= 0,12 s) + quầng sáng cộng dồn + tia lửa dày >= 0,09 m theo dir; đòn nặng lớn >= 1,8x kèm loé sàn. */
   function triggerEnemyDamaged(x, y, z, dir, heavy) {
     const dx = dir && Number.isFinite(dir.x) ? dir.x : 0;
     const dz = dir && Number.isFinite(dir.z) ? dir.z : 1;
@@ -268,110 +269,126 @@ export function createCombatVfx(scene, sharedUniforms) {
     const nz = len > 1e-4 ? dz / len : 1;
     const baseAngle = Math.atan2(nx, nz);
 
-    // 1. Nhịp đầu (0.08..0.14s): sao va chạm nóng + vòng nở gọn (impacts/hit-flash & crit-hit).
+    // 1. Chớp sao chính + lớp quầng sáng cộng dồn bao quanh điểm trúng (nhẹ ~1,5 m >= 40 px; nặng ~2,85 m >= 1,8x!).
     pools.spawnStar(
       x - nx * 0.14,
       y,
       z - nz * 0.14,
-      heavy ? 0xfff3ba : 0xffe49e,
-      heavy ? 0.88 : 0.54,
-      heavy ? 0.15 : 0.095,
-      nx * 0.8,
+      heavy ? 0xfff8cc : 0xfff0b2,
+      heavy ? 2.85 : 1.50,
+      heavy ? 0.24 : 0.18,
+      nx * 0.65,
       0.35,
-      nz * 0.8,
-      heavy ? 1.55 : 1.25,
-      heavy ? 1.45 : 1.25,
+      nz * 0.65,
+      heavy ? 2.25 : 1.85,
+      heavy ? 1.35 : 1.25,
+      0,
+    );
+    // Quầng sáng cam-vàng cộng dồn mềm quanh điểm trúng để tách rõ khỏi nền tối.
+    pools.spawnStar(
+      x - nx * 0.10,
+      y,
+      z - nz * 0.10,
+      heavy ? 0xff8c24 : 0xff9d38,
+      heavy ? 3.45 : 1.85,
+      heavy ? 0.28 : 0.20,
+      nx * 0.35,
+      0.20,
+      nz * 0.35,
+      heavy ? 1.45 : 1.15,
+      heavy ? 1.30 : 1.20,
       0,
     );
     pools.spawnRing(
       x,
       0.06,
       z,
-      0.16,
-      heavy ? 1.32 : 0.78,
-      heavy ? 0.24 : 0.16,
-      heavy ? 0xffb347 : 0xffe296,
-      heavy ? 0.88 : 0.62,
+      heavy ? 0.28 : 0.22,
+      heavy ? 2.15 : 1.22,
+      heavy ? 0.28 : 0.22,
+      heavy ? 0xffb347 : 0xffe498,
+      heavy ? 0.96 : 0.88,
       0,
     );
 
-    // 2. Tia lửa văng theo hướng đòn dir (~78% xuôi dir, ~22% văng ngược lại tạo cảm giác va đập cứng).
-    const sparkCount = heavy ? 24 : 11;
+    // 2. Tia lửa dày (>= 0,09 m) văng mạnh theo hướng đòn dir, sống 0,24..0,44 s (nhẹ) / 0,30..0,50 s (nặng).
+    const sparkCount = heavy ? 28 : 16;
     for (let i = 0; i < sparkCount; i++) {
-      const recoil = rand() < 0.22;
-      const spread = recoil ? 0.55 : heavy ? 0.78 : 0.62;
+      const recoil = rand() < 0.20;
+      const spread = recoil ? 0.55 : heavy ? 0.84 : 0.68;
       const a = (recoil ? baseAngle + Math.PI : baseAngle) + range(-spread, spread);
-      const speed = (heavy ? range(4.2, 9.6) : range(2.8, 6.2)) * (recoil ? 0.58 : 1.0);
-      const vy = range(1.0, heavy ? 4.4 : 2.8);
-      const col = i % 3 === 0 ? 0xfff6cf : i % 2 === 0 ? 0xffc65c : 0xff7b2e;
+      const speed = (heavy ? range(5.2, 11.4) : range(4.0, 8.4)) * (recoil ? 0.56 : 1.0);
+      const vy = range(1.4, heavy ? 5.2 : 3.4);
+      const col = i % 3 === 0 ? 0xfff8d6 : i % 2 === 0 ? 0xffc852 : 0xff7824;
       pools.spawnStreak(
-        x + range(-0.08, 0.08),
-        y + range(-0.10, 0.12),
-        z + range(-0.08, 0.08),
+        x + range(-0.10, 0.10),
+        y + range(-0.10, 0.14),
+        z + range(-0.10, 0.10),
         Math.sin(a) * speed,
         vy,
         Math.cos(a) * speed,
         col,
-        heavy ? range(0.20, 0.44) : range(0.14, 0.28),
-        heavy ? 0.062 : 0.048,
-        heavy ? 0.28 : 0.19,
+        heavy ? range(0.30, 0.50) : range(0.24, 0.44),
+        heavy ? range(0.13, 0.165) : range(0.098, 0.122),
+        heavy ? 0.62 : 0.44,
         11.5,
-        2.1,
+        2.0,
         0.38,
-        heavy ? 1.35 : 1.1,
+        heavy ? 1.95 : 1.65,
       );
     }
 
-    // 3. Đòn nặng (heavy): thêm vòng sóng phụ, mảnh vỡ sáng nảy sàn và 3 sao lấp lánh quanh vết đánh.
+    // 3. Trúng nặng (heavy, đòn 4, Bùng sáng): loé sáng rực trên sàn quanh quái + vòng sóng kép + mảnh vỡ + sao phụ!
     if (heavy) {
-      pools.spawnRing(x, 0.09, z, 0.22, 1.72, 0.30, 0xfff0b5, 0.72, 0.03);
-      for (let i = 0; i < 8; i++) {
-        const a = baseAngle + range(-0.95, 0.95);
-        const sp = range(2.6, 6.2);
+      pools.spawnFloorFlash(x, z, 0.48, 2.25, 0.28, 0xffb84d, 0.94);
+      pools.spawnRing(x, 0.09, z, 0.36, 2.70, 0.36, 0xfff2ba, 0.86, 0.03);
+      for (let i = 0; i < 10; i++) {
+        const a = baseAngle + range(-0.98, 0.98);
+        const sp = range(3.2, 7.2);
         pools.spawnShard(
           x,
           y,
           z,
           Math.sin(a) * sp,
-          range(2.2, 4.8),
+          range(2.6, 5.4),
           Math.cos(a) * sp,
-          i % 2 === 0 ? 0xffd670 : 0xff7e38,
-          range(0.08, 0.14),
+          i % 2 === 0 ? 0xffdc78 : 0xff7e30,
           range(0.12, 0.20),
-          range(0.06, 0.11),
-          range(0.42, 0.68),
+          range(0.16, 0.26),
+          range(0.09, 0.15),
+          range(0.48, 0.78),
           14.5,
-          0.9,
-          0.35,
+          0.85,
+          0.38,
           false,
         );
       }
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < 4; i++) {
         const a = rand() * Math.PI * 2;
-        const r = range(0.28, 0.65);
+        const r = range(0.42, 0.95);
         pools.spawnStar(
           x + Math.cos(a) * r,
-          y + range(-0.15, 0.35),
+          y + range(-0.15, 0.45),
           z + Math.sin(a) * r,
-          0xffeaa0,
-          range(0.24, 0.38),
-          range(0.18, 0.30),
-          Math.cos(a) * 0.6,
-          0.7,
-          Math.sin(a) * 0.6,
-          1.15,
-          1.2,
+          0xfff0aa,
+          range(0.55, 0.85),
+          range(0.22, 0.36),
+          Math.cos(a) * 0.9,
+          0.9,
+          Math.sin(a) * 0.9,
+          1.55,
+          1.25,
           24,
         );
       }
     }
   }
 
-  /** Quái chết: tan thành khói đen & tro cháy bay theo dir; byBurst thì bốc sáng vàng-kem; sinh hạt tro bay về người chơi. */
+  /** Quái chết (T31b): chớp sáng ngắn lúc chết + khói viền tro cháy cam sáng tách khỏi nền tối (0,65..0,90 s); byBurst vàng rực hẳn! */
   function triggerEnemyKilled(x, z, enemyType, dir, byBurst) {
     const isBoss = enemyType === 'boss';
     const isPillar = enemyType === 'pillar';
-    const baseY = isBoss ? 1.15 : isPillar ? 1.1 : 0.45;
+    const baseY = isBoss ? 1.15 : isPillar ? 1.1 : 0.50;
     const dx = dir && Number.isFinite(dir.x) ? dir.x : 0;
     const dz = dir && Number.isFinite(dir.z) ? dir.z : 1;
     const len = Math.hypot(dx, dz);
@@ -380,223 +397,274 @@ export function createCombatVfx(scene, sharedUniforms) {
     const dirAngle = Math.atan2(nx, nz);
 
     if (byBurst) {
-      // Quái bị thiêu rụi bởi Bùng sáng: lóe vàng-kem rực + cụm tro sáng & lửa bốc thẳng lên!
-      pools.spawnStar(x, baseY, z, 0xfff4c2, isBoss ? 1.55 : 0.92, 0.22, 0, 0.4, 0, 1.5, 1.4, 0);
-      pools.spawnRing(x, 0.06, z, 0.18, isBoss ? 2.6 : 1.15, 0.30, 0xffd670, 0.85, 0);
+      // Chết do Bùng sáng: vàng rực hẳn — chớp trắng-vàng lớn, loé sàn vàng, khói tro vàng rực và mưa tia sáng 0,68..0,90 s!
+      pools.spawnStar(x, baseY, z, 0xfff8cc, isBoss ? 3.4 : 2.55, 0.22, 0, 0.4, 0, 2.25, 1.4, 0);
+      pools.spawnFloorFlash(x, z, 0.45, isBoss ? 3.8 : 2.35, 0.36, 0xffe066, 0.96);
+      pools.spawnRing(x, 0.07, z, 0.26, isBoss ? 3.4 : 2.05, 0.36, 0xffe47a, 0.95, 0);
 
-      const puffCount = isBoss ? 20 : 12;
+      const puffCount = isBoss ? 22 : 15;
       for (let i = 0; i < puffCount; i++) {
         const a = rand() * Math.PI * 2;
-        const sp = range(0.8, 2.6);
+        const sp = range(0.9, 2.8);
         pools.spawnSmoke(
-          x + range(-0.22, 0.22),
-          baseY * 0.6 + range(0, 0.35),
-          z + range(-0.22, 0.22),
+          x + range(-0.28, 0.28),
+          baseY * 0.6 + range(0, 0.40),
+          z + range(-0.28, 0.28),
           Math.cos(a) * sp,
-          range(1.6, 3.6),
+          range(1.8, 3.8),
           Math.sin(a) * sp,
-          i % 2 === 0 ? 0xffca66 : 0xff9238,
-          range(0.16, 0.26),
-          range(0.45, 0.72),
-          range(0.48, 0.82),
-          3.4,
-          1.4,
-          0.72,
+          i % 2 === 0 ? 0xffeb8c : 0xffcf4d,
+          range(0.32, 0.46),
+          range(0.88, 1.32),
+          range(0.68, 0.90),
+          3.0,
+          1.45,
+          0.92,
         );
       }
 
-      const emberCount = isBoss ? 24 : 14;
+      const emberCount = isBoss ? 28 : 20;
       for (let i = 0; i < emberCount; i++) {
         const a = rand() * Math.PI * 2;
-        const sp = range(1.0, 3.2);
+        const sp = range(1.4, 4.2);
         pools.spawnStreak(
-          x + range(-0.2, 0.2),
-          baseY + range(-0.2, 0.3),
-          z + range(-0.2, 0.2),
+          x + range(-0.22, 0.22),
+          baseY + range(-0.18, 0.35),
+          z + range(-0.22, 0.22),
           Math.cos(a) * sp,
-          range(2.4, 5.4),
+          range(2.6, 5.8),
           Math.sin(a) * sp,
-          i % 3 === 0 ? 0xfff6d2 : 0xffba49,
-          range(0.32, 0.62),
-          0.055,
-          0.22,
-          4.5,
-          1.8,
+          i % 3 === 0 ? 0xfffbe0 : 0xffd24d,
+          range(0.56, 0.88),
+          0.11,
+          0.44,
+          4.2,
+          1.7,
           0.2,
-          1.35,
+          1.85,
+        );
+      }
+
+      for (let i = 0; i < 5; i++) {
+        const a = rand() * Math.PI * 2;
+        const dist = range(0.25, 0.85);
+        pools.spawnStar(
+          x + Math.cos(a) * dist,
+          baseY + range(0.0, 0.55),
+          z + Math.sin(a) * dist,
+          0xfff6c2,
+          range(0.58, 0.92),
+          range(0.52, 0.82),
+          Math.cos(a) * 0.7,
+          range(1.2, 2.4),
+          Math.sin(a) * 0.7,
+          1.65,
+          1.25,
+          20,
         );
       }
     } else {
-      // Quái chết thường (dissolve-burn + poof): khói đen-tím & tàn tro cháy văng theo hướng đòn dir rồi bay lên!
+      // Quái chết thường: chớp sáng ngắn lúc chết + khói than viền tro cháy cam sáng tách hẳn nền tối (0,65..0,88 s)!
       pools.spawnStar(
         x,
         baseY,
         z,
-        isPillar ? 0xd09eff : 0xffb85c,
-        isBoss ? 1.4 : 0.68,
-        0.16,
-        nx * 1.2,
-        0.3,
-        nz * 1.2,
-        1.25,
-        1.3,
+        isPillar ? 0xdcb4ff : 0xffd27a,
+        isBoss ? 3.1 : 1.78,
+        0.17,
+        nx * 1.1,
+        0.35,
+        nz * 1.1,
+        1.9,
+        1.35,
+        0,
+      );
+      pools.spawnFloorFlash(
+        x,
+        z,
+        0.34,
+        isBoss ? 3.2 : 1.52,
+        0.25,
+        isPillar ? 0xb57aff : 0xff8428,
+        0.82,
+      );
+      pools.spawnRing(
+        x,
+        0.07,
+        z,
+        0.24,
+        isBoss ? 3.2 : 1.58,
+        0.32,
+        isPillar ? 0xc894ff : 0xff9e3d,
+        0.88,
         0,
       );
 
-      const smokeCount = isBoss ? 22 : isPillar ? 14 : 11;
+      const smokeCount = isBoss ? 24 : isPillar ? 15 : 14;
       for (let i = 0; i < smokeCount; i++) {
-        const a = dirAngle + range(-0.85, 0.85);
-        const sp = isBoss ? range(1.4, 4.6) : range(1.2, 3.8);
-        const col = i % 3 === 0 ? 0x45325e : i % 3 === 1 ? 0x2c203f : 0x7d4c68;
+        const a = dirAngle + range(-0.92, 0.92);
+        const sp = isBoss ? range(1.6, 4.8) : range(1.4, 4.0);
+        // Màu viền tro cháy cam sáng rực (hoặc tím sáng cho Cột) để cụm khói nổi bật rõ trên nền tối!
+        const col = isPillar
+          ? i % 2 === 0
+            ? 0xc88cff
+            : 0x995cff
+          : i % 3 === 0
+            ? 0xffb347
+            : i % 3 === 1
+              ? 0xff7b24
+              : 0xff5a1f;
         pools.spawnSmoke(
-          x + range(-0.24, 0.24),
+          x + range(-0.28, 0.28),
           baseY * 0.55 + range(0, 0.45),
-          z + range(-0.24, 0.24),
+          z + range(-0.28, 0.28),
           Math.sin(a) * sp,
-          range(0.7, 2.2),
+          range(0.95, 2.45),
           Math.cos(a) * sp,
           col,
-          isBoss ? range(0.28, 0.45) : range(0.16, 0.26),
-          isBoss ? range(0.85, 1.35) : range(0.46, 0.78),
-          isBoss ? range(0.75, 1.25) : range(0.50, 0.86),
-          3.6,
-          1.15,
-          0.78,
+          isBoss ? range(0.38, 0.56) : range(0.30, 0.44),
+          isBoss ? range(1.05, 1.55) : range(0.82, 1.24),
+          isBoss ? range(0.75, 0.95) : range(0.65, 0.88),
+          3.2,
+          1.25,
+          0.92,
         );
       }
 
-      // Tàn tro cháy & tia lửa bay theo hướng đòn kết liễu.
-      const emberCount = isBoss ? 28 : isPillar ? 18 : 12;
+      // Tàn tro cháy & tia lửa dày bay theo hướng đòn kết liễu (0,55..0,85 s).
+      const emberCount = isBoss ? 30 : isPillar ? 20 : 16;
       for (let i = 0; i < emberCount; i++) {
-        const a = dirAngle + range(-0.78, 0.78);
-        const sp = isBoss ? range(2.8, 7.6) : range(2.2, 5.6);
+        const a = dirAngle + range(-0.82, 0.82);
+        const sp = isBoss ? range(3.2, 8.2) : range(2.8, 6.6);
         const col = isPillar
           ? i % 2 === 0
-            ? 0xd9b3ff
-            : 0x8b4dff
+            ? 0xe2c2ff
+            : 0x9b5cff
           : i % 3 === 0
-            ? 0xffe49a
+            ? 0xfff0b2
             : i % 2 === 0
-              ? 0xff7b2e
-              : 0x5ff5e6;
+              ? 0xff8424
+              : 0xffb84d;
         pools.spawnStreak(
-          x + range(-0.15, 0.15),
-          baseY + range(-0.15, 0.25),
-          z + range(-0.15, 0.15),
+          x + range(-0.18, 0.18),
+          baseY + range(-0.15, 0.28),
+          z + range(-0.18, 0.18),
           Math.sin(a) * sp,
-          range(1.4, 4.0),
+          range(1.8, 4.6),
           Math.cos(a) * sp,
           col,
-          range(0.28, 0.58),
-          0.055,
-          0.24,
-          7.5,
-          1.9,
+          range(0.52, 0.84),
+          0.102,
+          0.42,
+          6.8,
+          1.7,
           0.32,
-          1.2,
+          1.65,
         );
       }
 
       // Riêng Cột Bóng Tối vỡ thêm mảng đá tím-đen nảy sàn.
       if (isPillar) {
-        pools.spawnRing(x, 0.07, z, 0.30, 1.75, 0.34, 0xb980ff, 0.85, 0);
-        for (let i = 0; i < 12; i++) {
+        pools.spawnRing(x, 0.08, z, 0.34, 2.25, 0.38, 0xc28aff, 0.92, 0);
+        for (let i = 0; i < 14; i++) {
           const a = rand() * Math.PI * 2;
-          const sp = range(2.2, 5.4);
+          const sp = range(2.5, 5.8);
           pools.spawnShard(
-            x + Math.cos(a) * 0.22,
+            x + Math.cos(a) * 0.25,
             range(0.5, 1.9),
-            z + Math.sin(a) * 0.22,
+            z + Math.sin(a) * 0.25,
             Math.cos(a) * sp,
-            range(2.2, 5.2),
+            range(2.6, 5.6),
             Math.sin(a) * sp,
-            i % 3 === 0 ? 0xc28aff : 0x3a2a54,
-            range(0.11, 0.20),
-            range(0.14, 0.26),
-            range(0.09, 0.17),
-            range(0.65, 1.15),
+            i % 3 === 0 ? 0xd29eff : 0x4b356e,
+            range(0.14, 0.24),
+            range(0.18, 0.30),
+            range(0.12, 0.20),
+            range(0.70, 1.15),
             15.5,
             0.55,
-            0.34,
+            0.36,
             true,
           );
         }
       }
     }
 
-    // Tro bay về phía người chơi khi quái chết (pickups/collect-burst) — trừ Cột không rơi Tro.
+    // Tro bay cong về đèn lồng người chơi (pickups/collect-burst) — trừ Cột không rơi Tro.
     if (!isPillar) {
-      const ashCount = isBoss ? 10 : 4;
+      const ashCount = isBoss ? 10 : 5;
       for (let i = 0; i < ashCount; i++) {
         const a = (i / ashCount) * Math.PI * 2 + range(-0.35, 0.35);
-        const burstSp = range(1.6, 3.2);
+        const burstSp = range(1.8, 3.6);
         pools.spawnStreak(
-          x + Math.cos(a) * 0.15,
-          baseY * 0.8 + range(0.05, 0.25),
-          z + Math.sin(a) * 0.15,
+          x + Math.cos(a) * 0.18,
+          baseY * 0.8 + range(0.08, 0.28),
+          z + Math.sin(a) * 0.18,
           Math.cos(a) * burstSp,
-          range(1.6, 3.1),
+          range(1.8, 3.3),
           Math.sin(a) * burstSp,
-          i % 2 === 0 ? 0xffe28a : 0xffa63d,
-          1.35,
-          0.072,
-          0.26,
+          i % 2 === 0 ? 0xffe896 : 0xffaa38,
+          1.45,
+          0.095,
+          0.40,
           0,
-          2.2,
+          2.1,
           0,
-          1.35,
+          1.65,
           1, // homing -> đèn lồng người chơi
           range(0.14, 0.30),
-          34.0,
-          i === 0 ? 1 : 0, // hạt đầu tiên chạm đèn sẽ nổ loé collect-burst gọn mắt, tránh rối
+          35.0,
+          i === 0 ? 1 : 0,
         );
       }
     }
   }
 
-  /** Quái hiện hình: vũng tối mở ra và 6 móng/tua bóng tối trồi lên từ sàn trong 0,6 s (shadow/grasping-hands). */
+  /** Quái hiện hình: vũng tối sáng viền và 6 móng/tua bóng tối trồi lên rõ nét trong 0,6 s (shadow/grasping-hands). */
   function triggerEnemySpawned(x, z, enemyType) {
     const slot = spawnAnchors[spawnCursor];
     spawnCursor = (spawnCursor + 1) % MAX_SPAWN_ANCHORS;
     slot.active = true;
     slot.x = x;
     slot.z = z;
-    slot.radius = enemyType === 'boss' ? 1.55 : enemyType === 'pillar' ? 0.95 : 0.72;
+    slot.radius = enemyType === 'boss' ? 1.72 : enemyType === 'pillar' ? 1.08 : 0.86;
     slot.age = 0;
     slot.duration = SPAWN_FX_DURATION;
     slot.seed = rand() * Math.PI * 2;
     slot.clenched = false;
-    slot.tintHex = enemyType === 'bomber' ? 0xd44aff : 0x9b5cff;
+    slot.tintHex = enemyType === 'bomber' ? 0xe05cff : 0xb374ff;
 
-    // Bắn vài giọt bóng tối nhỏ ngay lúc mặt sàn nứt mở.
-    for (let i = 0; i < 6; i++) {
+    pools.spawnRing(x, 0.04, z, slot.radius * 0.45, slot.radius * 1.25, 0.34, slot.tintHex, 0.82, 0);
+
+    // Bắn 8 giọt bóng tối viền sáng ngay lúc mặt sàn nứt mở.
+    for (let i = 0; i < 8; i++) {
       const a = rand() * Math.PI * 2;
-      const sp = range(0.8, 2.2);
+      const sp = range(1.0, 2.6);
       pools.spawnOrb(
-        x + Math.cos(a) * slot.radius * 0.45,
-        0.08,
-        z + Math.sin(a) * slot.radius * 0.45,
+        x + Math.cos(a) * slot.radius * 0.48,
+        0.10,
+        z + Math.sin(a) * slot.radius * 0.48,
         Math.cos(a) * sp,
-        range(1.8, 3.8),
+        range(2.2, 4.2),
         Math.sin(a) * sp,
         slot.tintHex,
-        0.09,
-        0.04,
-        range(0.28, 0.46),
+        0.14,
+        0.05,
+        range(0.32, 0.50),
         12.0,
-        1.2,
-        0.2,
+        1.1,
+        0.22,
         false,
       );
     }
   }
 
-  /** Bùng sáng: vòm sáng Fresnel kinh tuyến + chùm tia sáng đứng + vòng sáng nở rộng + bụi vàng (holy/blessing + divine-shield). */
+  /** Bùng sáng: vòm sáng Fresnel kinh tuyến + chùm tia sáng đứng + loé sàn vàng + vòng sáng kép + bụi vàng. */
   function triggerLightBurst(x, z, radius) {
     const r = radius || 4.0;
     holyBurst.active = true;
     holyBurst.age = 0;
-    holyBurst.duration = 0.52;
+    holyBurst.duration = 0.56;
     holyBurst.x = x;
     holyBurst.z = z;
     holyBurst.radius = r;
@@ -606,140 +674,137 @@ export function createCombatVfx(scene, sharedUniforms) {
     holyRaysMesh.visible = true;
     holyRaysMesh.position.set(x, 1.72, z);
 
-    pools.spawnRing(x, 0.08, z, 0.35, r * 1.02, 0.36, 0xffefad, 0.95, 0);
-    pools.spawnRing(x, 0.11, z, 0.25, r * 0.82, 0.44, 0xffae42, 0.75, 0.05);
-    pools.spawnStar(x, 1.05, z, 0xfff5cc, 1.45, 0.22, 0, 0.3, 0, 1.45, 1.35, 0);
+    pools.spawnFloorFlash(x, z, 0.65, r * 1.05, 0.42, 0xffd266, 0.88);
+    pools.spawnRing(x, 0.08, z, 0.38, r * 1.04, 0.38, 0xfff2b8, 0.98, 0);
+    pools.spawnRing(x, 0.11, z, 0.28, r * 0.84, 0.46, 0xffb242, 0.82, 0.05);
+    pools.spawnStar(x, 1.05, z, 0xfff8d6, 2.45, 0.24, 0, 0.3, 0, 1.95, 1.4, 0);
 
     // Tia sáng & bụi vàng nở tỏa kèm lấp lánh hướng lên trên.
-    for (let i = 0; i < 20; i++) {
-      const a = (i / 20) * Math.PI * 2 + range(-0.14, 0.14);
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2 + range(-0.14, 0.14);
       const sp = range(r * 1.15, r * 2.15);
       pools.spawnStreak(
         x + Math.cos(a) * 0.35,
         range(0.25, 1.15),
         z + Math.sin(a) * 0.35,
         Math.cos(a) * sp,
-        range(1.2, 3.6),
+        range(1.4, 3.8),
         Math.sin(a) * sp,
-        i % 2 === 0 ? 0xfff4c2 : 0xffbe4f,
-        range(0.28, 0.54),
-        0.06,
-        0.28,
+        i % 2 === 0 ? 0xfff6c8 : 0xffbe4f,
+        range(0.32, 0.58),
+        0.105,
+        0.42,
         3.5,
-        3.0,
+        2.8,
         0.2,
-        1.3,
+        1.65,
       );
     }
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < 18; i++) {
       const a = rand() * Math.PI * 2;
-      const dist = range(0.4, r * 0.92);
+      const dist = range(0.5, r * 0.94);
       pools.spawnStar(
         x + Math.cos(a) * dist,
-        range(0.15, 1.4),
+        range(0.18, 1.5),
         z + Math.sin(a) * dist,
-        i % 3 === 0 ? 0xfff8dc : 0xffd46b,
-        range(0.24, 0.44),
-        range(0.42, 0.76),
+        i % 3 === 0 ? 0xfffbe0 : 0xffda6e,
+        range(0.45, 0.78),
+        range(0.46, 0.80),
         Math.cos(a) * 0.65,
-        range(0.9, 2.2),
+        range(1.0, 2.4),
         Math.sin(a) * 0.65,
+        1.55,
         1.25,
-        1.2,
         22,
       );
     }
   }
 
-  /** Bóng Nổ phát nổ: quả cầu hư vô lõi đen viền cháy + 3 vòng sóng + mảnh hắc diện thạch + khói tối sát sàn (shadow/dark-explosion). */
+  /** Bóng Nổ phát nổ: cầu hư vô lõi đen viền cháy + loé sàn + 3 vòng sóng + mảnh hắc diện thạch + khói viền cháy sát sàn. */
   function triggerDarkExplosion(x, z, radius) {
     const r = radius || 2.2;
-    // Quả cầu bóng tối lõi đen bùng rồi sụp gọn ở tâm vụ nổ.
-    pools.spawnOrb(x, 0.62, z, 0, 0, 0, 0xc855ff, 0.28, r * 0.96, 0.52, 0, 0, 0, true);
-    pools.spawnStar(x, 0.65, z, 0xffd4ff, 1.65, 0.18, 0, 0, 0, 1.5, 1.5, 0);
+    pools.spawnOrb(x, 0.68, z, 0, 0, 0, 0xd966ff, 0.35, r * 1.12, 0.56, 0, 0, 0, true);
+    pools.spawnStar(x, 0.72, z, 0xffe2ff, 2.75, 0.22, 0, 0, 0, 2.1, 1.5, 0);
+    pools.spawnFloorFlash(x, z, 0.45, r * 1.24, 0.38, 0xff4d36, 0.92);
 
-    // 3 vòng sóng lệch nhịp (đỏ cháy -> tím sáng -> tím đậm).
-    pools.spawnRing(x, 0.08, z, 0.28, r * 1.04, 0.36, 0xff4b33, 0.95, 0);
-    pools.spawnRing(x, 0.12, z, 0.20, r * 0.86, 0.28, 0xd175ff, 0.88, 0.03);
-    pools.spawnRing(x, 0.06, z, 0.32, r * 1.20, 0.48, 0x8338ec, 0.65, 0.07);
+    pools.spawnRing(x, 0.08, z, 0.32, r * 1.08, 0.38, 0xff4b33, 0.98, 0);
+    pools.spawnRing(x, 0.12, z, 0.24, r * 0.90, 0.30, 0xd885ff, 0.92, 0.03);
+    pools.spawnRing(x, 0.06, z, 0.38, r * 1.25, 0.50, 0x994dff, 0.76, 0.07);
 
-    // Mảnh vỡ hắc diện thạch văng tung toé và nảy trên mặt đá.
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 16; i++) {
       const a = rand() * Math.PI * 2;
-      const sp = range(2.8, 7.2);
+      const sp = range(3.0, 7.6);
       pools.spawnShard(
-        x + Math.cos(a) * 0.25,
+        x + Math.cos(a) * 0.28,
         0.55 + range(-0.15, 0.25),
-        z + Math.sin(a) * 0.25,
+        z + Math.sin(a) * 0.28,
         Math.cos(a) * sp,
-        range(2.6, 6.2),
+        range(2.8, 6.4),
         Math.sin(a) * sp,
-        i % 3 === 0 ? 0xc266ff : i % 2 === 0 ? 0x452066 : 0x1c102b,
-        range(0.10, 0.20),
-        range(0.14, 0.28),
-        range(0.08, 0.15),
-        range(0.65, 1.15),
+        i % 3 === 0 ? 0xd47aff : i % 2 === 0 ? 0xff6b38 : 0x2c1642,
+        range(0.14, 0.24),
+        range(0.18, 0.32),
+        range(0.11, 0.19),
+        range(0.68, 1.15),
         15.0,
         0.85,
-        0.36,
+        0.38,
         true,
       );
     }
 
-    // Đám khói tối cuộn sát sàn + cột khói tâm vụ nổ.
-    for (let i = 0; i < 16; i++) {
-      const groundWave = i < 10;
-      const a = (i / 10) * Math.PI * 2 + range(-0.2, 0.2);
-      const sp = groundWave ? range(2.4, 5.2) : range(0.4, 1.8);
+    for (let i = 0; i < 18; i++) {
+      const groundWave = i < 11;
+      const a = (i / 11) * Math.PI * 2 + range(-0.2, 0.2);
+      const sp = groundWave ? range(2.6, 5.6) : range(0.5, 2.0);
       pools.spawnSmoke(
-        x + Math.cos(a) * (groundWave ? 0.35 : 0.18),
-        groundWave ? 0.18 : 0.55,
-        z + Math.sin(a) * (groundWave ? 0.35 : 0.18),
+        x + Math.cos(a) * (groundWave ? 0.40 : 0.20),
+        groundWave ? 0.20 : 0.60,
+        z + Math.sin(a) * (groundWave ? 0.40 : 0.20),
         Math.cos(a) * sp,
-        groundWave ? range(0.25, 0.85) : range(1.6, 3.2),
+        groundWave ? range(0.30, 0.90) : range(1.8, 3.4),
         Math.sin(a) * sp,
-        i % 3 === 0 ? 0xa34878 : 0x35244a,
-        groundWave ? 0.22 : 0.28,
-        groundWave ? 0.65 : 0.92,
-        range(0.55, 0.95),
-        3.5,
-        groundWave ? 0.55 : 1.15,
-        0.82,
+        i % 2 === 0 ? 0xff5e36 : 0xc266ff,
+        groundWave ? 0.30 : 0.36,
+        groundWave ? 0.84 : 1.16,
+        range(0.65, 0.92),
+        3.2,
+        groundWave ? 0.55 : 1.2,
+        0.92,
       );
     }
 
-    // Tia lửa đỏ-tím bùng mạnh.
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 28; i++) {
       const a = rand() * Math.PI * 2;
-      const sp = range(3.5, 8.8);
+      const sp = range(4.0, 9.5);
       pools.spawnStreak(
         x,
-        0.55,
+        0.58,
         z,
         Math.cos(a) * sp,
-        range(1.6, 5.2),
+        range(1.8, 5.6),
         Math.sin(a) * sp,
-        i % 3 === 0 ? 0xffe4b8 : i % 2 === 0 ? 0xff5a36 : 0xc77dff,
-        range(0.22, 0.48),
-        0.068,
-        0.30,
+        i % 3 === 0 ? 0xffe8ba : i % 2 === 0 ? 0xff5a36 : 0xd085ff,
+        range(0.30, 0.56),
+        0.125,
+        0.48,
         12.5,
-        1.8,
+        1.7,
         0.35,
-        1.35,
+        1.8,
       );
     }
   }
 
-  /** Người Nuốt Đèn đập đất: vết nứt sàn phát sáng nguội dần + đá tảng nảy sàn tung bụi + sóng bụi (impacts/ground-slam). */
+  /** Người Nuốt Đèn đập đất: vết nứt sàn phát sáng nguội dần + loé sàn + 22 tảng đá nảy tung bụi + sóng bụi. */
   function triggerGroundSlam(x, z, radius) {
     const r = radius || 2.6;
     const crack = cracks[crackCursor];
     crackCursor = (crackCursor + 1) % MAX_CRACKS;
     crack.active = true;
     crack.age = 0;
-    crack.duration = 2.4;
-    crack.radius = r * 1.05;
+    crack.duration = 2.6;
+    crack.radius = r * 1.08;
     crack.mesh.position.set(x, 0.026, z);
     crack.mesh.scale.set(crack.radius, crack.radius, 1);
     crack.mesh.visible = true;
@@ -748,26 +813,26 @@ export function createCombatVfx(scene, sharedUniforms) {
     crack.mat.uniforms.uHeat.value = 1.0;
     crack.mat.uniforms.uFade.value = 1.0;
 
-    pools.spawnStar(x, 0.28, z, 0xffd28a, 1.55, 0.16, 0, 0.1, 0, 1.45, 1.4, 0);
-    pools.spawnRing(x, 0.08, z, 0.35, r * 1.08, 0.42, 0xff5529, 0.94, 0);
-    pools.spawnRing(x, 0.12, z, 0.25, r * 0.84, 0.34, 0xffc05c, 0.82, 0.04);
+    pools.spawnStar(x, 0.36, z, 0xffe096, 2.55, 0.22, 0, 0.1, 0, 2.0, 1.4, 0);
+    pools.spawnFloorFlash(x, z, 0.55, r * 1.18, 0.36, 0xff702b, 0.90);
+    pools.spawnRing(x, 0.08, z, 0.38, r * 1.12, 0.44, 0xff5529, 0.96, 0);
+    pools.spawnRing(x, 0.12, z, 0.28, r * 0.88, 0.36, 0xffc65c, 0.88, 0.04);
 
-    // 18 tảng đá vỡ văng lên cao, rơi nảy xuống sàn và tung bụi đá khi tiếp đất (dustOnBounce = true).
-    for (let i = 0; i < 18; i++) {
-      const heavyRock = i < 5;
+    for (let i = 0; i < 22; i++) {
+      const heavyRock = i < 6;
       const a = rand() * Math.PI * 2;
-      const sp = heavyRock ? range(1.4, 3.2) : range(2.8, 6.8);
+      const sp = heavyRock ? range(1.6, 3.6) : range(3.0, 7.2);
       pools.spawnShard(
-        x + Math.cos(a) * range(0.15, 0.65),
-        0.12,
-        z + Math.sin(a) * range(0.15, 0.65),
+        x + Math.cos(a) * range(0.18, 0.72),
+        0.14,
+        z + Math.sin(a) * range(0.18, 0.72),
         Math.cos(a) * sp,
-        heavyRock ? range(3.2, 5.0) : range(4.0, 7.6),
+        heavyRock ? range(3.6, 5.6) : range(4.2, 8.0),
         Math.sin(a) * sp,
-        i % 3 === 0 ? 0x6f618f : 0x453b5e,
-        heavyRock ? range(0.20, 0.30) : range(0.09, 0.17),
-        heavyRock ? range(0.18, 0.26) : range(0.10, 0.18),
-        heavyRock ? range(0.18, 0.26) : range(0.08, 0.16),
+        i % 3 === 0 ? 0x8575a8 : 0x564873,
+        heavyRock ? range(0.24, 0.34) : range(0.12, 0.21),
+        heavyRock ? range(0.22, 0.30) : range(0.13, 0.22),
+        heavyRock ? range(0.22, 0.30) : range(0.11, 0.20),
         range(0.95, 1.65),
         16.5,
         0.45,
@@ -776,234 +841,230 @@ export function createCombatVfx(scene, sharedUniforms) {
       );
     }
 
-    // Sóng bụi đá cuộn sát sàn + cột bụi tâm va chạm.
-    for (let i = 0; i < 16; i++) {
-      const floorRoll = i < 10;
-      const a = (i / 10) * Math.PI * 2 + range(-0.2, 0.2);
-      const sp = floorRoll ? range(3.2, 6.2) : range(0.4, 1.6);
+    for (let i = 0; i < 18; i++) {
+      const floorRoll = i < 11;
+      const a = (i / 11) * Math.PI * 2 + range(-0.2, 0.2);
+      const sp = floorRoll ? range(3.4, 6.6) : range(0.5, 1.8);
       pools.spawnSmoke(
-        x + Math.cos(a) * (floorRoll ? 0.55 : 0.25),
-        floorRoll ? 0.15 : 0.30,
-        z + Math.sin(a) * (floorRoll ? 0.55 : 0.25),
+        x + Math.cos(a) * (floorRoll ? 0.60 : 0.28),
+        floorRoll ? 0.18 : 0.34,
+        z + Math.sin(a) * (floorRoll ? 0.60 : 0.28),
         Math.cos(a) * sp,
-        floorRoll ? range(0.2, 0.7) : range(2.0, 3.8),
+        floorRoll ? range(0.25, 0.80) : range(2.2, 4.0),
         Math.sin(a) * sp,
-        i % 2 === 0 ? 0x8578a3 : 0x5c5075,
-        floorRoll ? 0.24 : 0.28,
-        floorRoll ? 0.72 : 0.98,
-        range(0.65, 1.15),
-        3.2,
-        floorRoll ? 0.45 : 1.05,
-        0.74,
+        i % 2 === 0 ? 0xff9a4d : 0xa596c4,
+        floorRoll ? 0.30 : 0.36,
+        floorRoll ? 0.88 : 1.18,
+        range(0.68, 1.05),
+        3.0,
+        floorRoll ? 0.45 : 1.1,
+        0.86,
       );
     }
 
-    // Tia lửa sượt mặt sàn đá.
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 28; i++) {
       const a = rand() * Math.PI * 2;
-      const lowSkim = i < 10;
-      const sp = lowSkim ? range(4.5, 9.2) : range(3.2, 7.6);
+      const lowSkim = i < 12;
+      const sp = lowSkim ? range(4.8, 9.6) : range(3.5, 8.0);
       pools.spawnStreak(
-        x + Math.cos(a) * 0.25,
-        0.12,
-        z + Math.sin(a) * 0.25,
+        x + Math.cos(a) * 0.28,
+        0.16,
+        z + Math.sin(a) * 0.28,
         Math.cos(a) * sp,
-        lowSkim ? range(0.4, 1.5) : range(2.6, 6.2),
+        lowSkim ? range(0.5, 1.8) : range(2.8, 6.4),
         Math.sin(a) * sp,
-        i % 3 === 0 ? 0xfff0b8 : 0xff7b36,
-        range(0.22, 0.50),
-        0.068,
-        0.32,
+        i % 3 === 0 ? 0xfff4c2 : 0xff7e30,
+        range(0.32, 0.60),
+        0.125,
+        0.52,
         13.5,
-        1.6,
+        1.5,
         0.42,
-        1.35,
+        1.8,
       );
     }
   }
 
   /** Khiên & phù văn Boss vỡ vụn khi bossExposed (shadow/hex-sigil shatter). */
   function triggerShieldShatter(x, z) {
-    pools.spawnStar(x, 1.45, z, 0x9cfcf0, 1.65, 0.26, 0, 0.1, 0, 1.55, 1.5, 0);
-    pools.spawnRing(x, 1.15, z, 1.1, 3.9, 0.42, 0x7affea, 0.92, 0);
-    pools.spawnRing(x, 0.10, z, 0.8, 3.4, 0.48, 0xc78cff, 0.82, 0.04);
+    pools.spawnStar(x, 1.45, z, 0xa8fff6, 2.85, 0.28, 0, 0.1, 0, 2.1, 1.5, 0);
+    pools.spawnFloorFlash(x, z, 0.7, 3.2, 0.40, 0x7affea, 0.90);
+    pools.spawnRing(x, 1.15, z, 1.1, 4.1, 0.44, 0x7affea, 0.96, 0);
+    pools.spawnRing(x, 0.10, z, 0.8, 3.6, 0.50, 0xd096ff, 0.88, 0.04);
 
-    // 32 mảnh phù văn & tinh thể vỡ văng ra khỏi vòm khiên, rơi lách tách xuống sàn.
-    for (let i = 0; i < 32; i++) {
-      const a = (i / 32) * Math.PI * 2 + range(-0.12, 0.12);
-      const yStart = 0.55 + (i % 5) * 0.40;
+    for (let i = 0; i < 36; i++) {
+      const a = (i / 36) * Math.PI * 2 + range(-0.12, 0.12);
+      const yStart = 0.55 + (i % 5) * 0.42;
       const rStart = 1.15 + range(-0.2, 0.25);
-      const sp = range(2.4, 6.2);
+      const sp = range(2.6, 6.6);
       pools.spawnShard(
         x + Math.cos(a) * rStart,
         yStart,
         z + Math.sin(a) * rStart,
         Math.cos(a) * sp,
-        range(1.6, 4.8),
+        range(1.8, 5.2),
         Math.sin(a) * sp,
-        i % 3 === 0 ? 0x7affea : i % 2 === 0 ? 0xd8b4ff : 0x9b5cff,
-        range(0.08, 0.15),
-        range(0.16, 0.28),
-        range(0.05, 0.10),
-        range(0.75, 1.25),
+        i % 3 === 0 ? 0x7affea : i % 2 === 0 ? 0xe0beff : 0xa566ff,
+        range(0.11, 0.19),
+        range(0.20, 0.34),
+        range(0.08, 0.14),
+        range(0.80, 1.30),
         12.5,
-        0.65,
-        0.38,
+        0.62,
+        0.40,
         false,
       );
     }
 
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 24; i++) {
       const a = rand() * Math.PI * 2;
-      const sp = range(3.0, 7.2);
+      const sp = range(3.4, 7.8);
       pools.spawnStreak(
         x + Math.cos(a) * 0.9,
         range(0.6, 2.0),
         z + Math.sin(a) * 0.9,
         Math.cos(a) * sp,
-        range(1.2, 4.4),
+        range(1.4, 4.6),
         Math.sin(a) * sp,
-        i % 2 === 0 ? 0xa3fff3 : 0xd09eff,
-        range(0.28, 0.54),
-        0.06,
-        0.28,
+        i % 2 === 0 ? 0xa8fff6 : 0xd6a6ff,
+        range(0.34, 0.60),
+        0.11,
+        0.46,
         8.5,
-        1.7,
+        1.6,
         0.3,
-        1.3,
+        1.75,
       );
     }
   }
 
   /** Tóe vỡ đạn Bóng Phun khi chạm mục tiêu hoặc tường (nature/acid-splash + shadow/void-orb). */
   function triggerProjectileSplash(x, z, vx, vz) {
-    pools.spawnStar(x, 0.72, z, 0x99ffe8, 0.52, 0.12, 0, 0.15, 0, 1.25, 1.25, 0);
-    pools.spawnRing(x, 0.06, z, 0.12, 0.72, 0.22, 0xa864ff, 0.72, 0);
+    pools.spawnStar(x, 0.74, z, 0xa8fff0, 1.08, 0.16, 0, 0.15, 0, 1.7, 1.3, 0);
+    pools.spawnRing(x, 0.06, z, 0.16, 1.05, 0.24, 0xb874ff, 0.85, 0);
 
-    // Giọt cầu tối viền xanh-tím bắn tung kiểu vương miện splash.
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2 + range(-0.25, 0.25);
-      const sp = range(1.4, 3.6);
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2 + range(-0.25, 0.25);
+      const sp = range(1.6, 4.0);
       pools.spawnOrb(
         x,
-        0.68,
+        0.70,
         z,
         Math.cos(a) * sp - vx * 0.15,
-        range(1.5, 3.6),
+        range(1.8, 4.0),
         Math.sin(a) * sp - vz * 0.15,
-        i % 2 === 0 ? 0x5ff5e6 : 0xb366ff,
-        range(0.08, 0.13),
-        0.04,
-        range(0.24, 0.42),
+        i % 2 === 0 ? 0x6ef7e8 : 0xc078ff,
+        range(0.13, 0.19),
+        0.06,
+        range(0.28, 0.46),
         12.5,
-        1.5,
+        1.4,
         0.25,
         false,
       );
     }
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 8; i++) {
       const a = rand() * Math.PI * 2;
-      const sp = range(2.2, 4.6);
+      const sp = range(2.4, 5.2);
       pools.spawnStreak(
         x,
-        0.68,
+        0.70,
         z,
         Math.cos(a) * sp,
-        range(0.8, 2.6),
+        range(1.0, 2.8),
         Math.sin(a) * sp,
-        i % 2 === 0 ? 0x80fff0 : 0xc985ff,
-        range(0.14, 0.26),
-        0.042,
-        0.18,
+        i % 2 === 0 ? 0x8afff2 : 0xd294ff,
+        range(0.22, 0.36),
+        0.088,
+        0.32,
         10.0,
-        2.0,
+        1.9,
         0.25,
-        1.15,
+        1.55,
       );
     }
-    // Làn khói/hơi xèo mỏng bốc nhẹ lên.
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 5; i++) {
       pools.spawnSmoke(
-        x + range(-0.14, 0.14),
-        0.20,
-        z + range(-0.14, 0.14),
-        range(-0.4, 0.4),
-        range(0.8, 1.5),
-        range(-0.4, 0.4),
-        0x785ca8,
-        0.10,
-        0.28,
-        range(0.32, 0.50),
-        3.2,
-        0.8,
-        0.55,
+        x + range(-0.18, 0.18),
+        0.24,
+        z + range(-0.18, 0.18),
+        range(-0.5, 0.5),
+        range(0.9, 1.8),
+        range(-0.5, 0.5),
+        i % 2 === 0 ? 0x6ef7e8 : 0xb57aff,
+        0.16,
+        0.44,
+        range(0.38, 0.58),
+        3.0,
+        0.9,
+        0.74,
       );
     }
   }
 
-  /** dashReady: lóe sáng sao nhỏ ấm áp ngay tại tâm đèn lồng. */
+  /** dashReady: lóe sáng sao ấm rõ nét ngay tại tâm đèn lồng. */
   function triggerDashReady(lanternPos) {
-    pools.spawnStar(lanternPos.x, lanternPos.y, lanternPos.z, 0xfff2ba, 0.68, 0.24, 0, 0.25, 0, 1.45, 1.4, 18);
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2 + range(-0.2, 0.2);
+    pools.spawnStar(lanternPos.x, lanternPos.y, lanternPos.z, 0xfff5c2, 1.18, 0.26, 0, 0.25, 0, 1.85, 1.4, 18);
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2 + range(-0.2, 0.2);
       pools.spawnStreak(
         lanternPos.x,
         lanternPos.y,
         lanternPos.z,
-        Math.cos(a) * range(1.2, 2.2),
-        range(0.4, 1.5),
-        Math.sin(a) * range(1.2, 2.2),
-        0xffd27a,
-        range(0.16, 0.26),
-        0.042,
-        0.16,
+        Math.cos(a) * range(1.6, 2.8),
+        range(0.5, 1.8),
+        Math.sin(a) * range(1.6, 2.8),
+        0xffdc7a,
+        range(0.20, 0.32),
+        0.078,
+        0.28,
         3.0,
-        3.8,
+        3.4,
         0,
-        1.25,
+        1.55,
       );
     }
   }
 
-  /** playerBumped: cụm bụi đá nhỏ văng ra tại vị trí va tường/cột. */
+  /** playerBumped: cụm bụi đá sáng viền & mảnh vụn nhỏ dễ thấy tại vị trí va tường/cột. */
   function triggerPlayerBumped(x, z) {
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 7; i++) {
       const a = rand() * Math.PI * 2;
-      const sp = range(0.8, 2.2);
+      const sp = range(1.0, 2.5);
       pools.spawnSmoke(
-        x + Math.cos(a) * 0.12,
-        0.16,
-        z + Math.sin(a) * 0.12,
+        x + Math.cos(a) * 0.14,
+        0.18,
+        z + Math.sin(a) * 0.14,
         Math.cos(a) * sp,
-        range(0.35, 0.95),
+        range(0.4, 1.1),
         Math.sin(a) * sp,
-        0x8a7fa0,
-        0.10,
-        0.30,
-        range(0.28, 0.46),
-        4.6,
-        0.45,
-        0.62,
+        0xc2b4d4,
+        0.16,
+        0.44,
+        range(0.34, 0.52),
+        4.2,
+        0.5,
+        0.78,
       );
     }
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       const a = rand() * Math.PI * 2;
-      const sp = range(1.2, 2.8);
+      const sp = range(1.4, 3.2);
       pools.spawnShard(
         x,
-        0.18,
+        0.20,
         z,
         Math.cos(a) * sp,
-        range(1.2, 2.4),
+        range(1.4, 2.8),
         Math.sin(a) * sp,
-        0x665b7d,
-        0.06,
-        0.06,
-        0.06,
-        range(0.30, 0.48),
+        0x82759c,
+        0.09,
+        0.09,
+        0.09,
+        range(0.34, 0.52),
         14.0,
-        1.2,
-        0.3,
+        1.1,
+        0.32,
         false,
       );
     }
@@ -1023,57 +1084,124 @@ export function createCombatVfx(scene, sharedUniforms) {
           break;
         case 'attack': {
           if (ev.origin) {
-            const rangeM = (ev.range || 1.8) * 0.84;
-            const half = ((ev.arcDegrees || 100) * Math.PI) / 360;
-            const count = ev.finisher ? 14 : 7;
-            for (let k = 0; k < count; k++) {
-              const frac = count > 1 ? k / (count - 1) : 0.5;
-              const a = ev.facing + (frac * 2 - 1) * half * slashDirection;
-              const r = rangeM * (0.66 + 0.34 * Math.sin(frac * Math.PI));
-              const tangA = a + Math.PI * 0.5 * slashDirection;
-              const sp = ev.finisher ? 4.8 : 3.4;
-              pools.spawnStreak(
-                ev.origin.x + Math.sin(a) * r,
-                0.56 + Math.sin(frac * Math.PI) * 0.28,
-                ev.origin.z + Math.cos(a) * r,
-                Math.sin(tangA) * sp + Math.sin(a) * 1.4,
-                range(1.1, 2.6),
-                Math.cos(tangA) * sp + Math.cos(a) * 1.4,
-                ev.finisher ? 0xffe699 : 0xffb84d,
-                range(0.18, 0.32),
-                ev.finisher ? 0.062 : 0.048,
-                ev.finisher ? 0.28 : 0.20,
-                7.5,
-                2.0,
-                0.25,
-                1.2,
+            const step = ev.comboStep || (ev.finisher ? 4 : 1);
+            const rangeM = ev.range || (step === 3 ? 2.4 : step === 4 ? 2.2 : 1.8);
+            if (step === 3) {
+              // Đòn 3 (đâm mũi lửa 2,4 m): dải tia lửa lao thẳng dọc đường giáo + loé sáng ở mũi đâm!
+              const fx = Math.sin(ev.facing);
+              const fz = Math.cos(ev.facing);
+              const px = fz;
+              const pz = -fx;
+              pools.spawnStar(
+                ev.origin.x + fx * (rangeM * 0.78),
+                0.72,
+                ev.origin.z + fz * (rangeM * 0.78),
+                0xfff4c2,
+                1.35,
+                0.18,
+                fx * 2.4,
+                0.15,
+                fz * 2.4,
+                1.75,
+                1.3,
+                0,
               );
+              for (let k = 0; k < 14; k++) {
+                const along = range(0.35, rangeM * 0.98);
+                const lat = range(-0.24, 0.24) * (1.0 - along / (rangeM * 1.3));
+                const sp = range(5.5, 10.5);
+                pools.spawnStreak(
+                  ev.origin.x + fx * along + px * lat,
+                  0.66 + range(-0.14, 0.16),
+                  ev.origin.z + fz * along + pz * lat,
+                  fx * sp + px * lat * 2.4,
+                  range(0.4, 1.8),
+                  fz * sp + pz * lat * 2.4,
+                  k % 3 === 0 ? 0xfff8d6 : 0xffaa38,
+                  range(0.22, 0.38),
+                  0.095,
+                  0.52,
+                  5.5,
+                  2.2,
+                  0.2,
+                  1.75,
+                );
+              }
+            } else if (step === 4 || ev.finisher) {
+              // Đòn 4 (quét sóng lửa 180° bán kính 2,2 m): quạt tia lửa dày + loé sàn + sóng vòng rộng!
+              const fx = Math.sin(ev.facing);
+              const fz = Math.cos(ev.facing);
+              pools.spawnFloorFlash(
+                ev.origin.x + fx * (rangeM * 0.42),
+                ev.origin.z + fz * (rangeM * 0.42),
+                0.65,
+                rangeM * 1.05,
+                0.34,
+                0xff9c38,
+                0.85,
+              );
+              pools.spawnRing(ev.origin.x, 0.08, ev.origin.z, 0.45, rangeM * 1.08, 0.34, 0xffd266, 0.90, 0);
+              const half = Math.PI * 0.52;
+              for (let k = 0; k < 24; k++) {
+                const frac = k / 23;
+                const a = ev.facing + (frac * 2 - 1) * half * slashDirection;
+                const r = rangeM * range(0.55, 1.04);
+                const tangA = a + Math.PI * 0.5 * slashDirection;
+                const sp = range(4.8, 8.6);
+                pools.spawnStreak(
+                  ev.origin.x + Math.sin(a) * r,
+                  0.56 + Math.sin(frac * Math.PI) * 0.38,
+                  ev.origin.z + Math.cos(a) * r,
+                  Math.sin(tangA) * sp + Math.sin(a) * 2.8,
+                  range(1.4, 3.6),
+                  Math.cos(tangA) * sp + Math.cos(a) * 2.8,
+                  k % 3 === 0 ? 0xfff8d6 : k % 2 === 0 ? 0xffc852 : 0xff7024,
+                  range(0.28, 0.46),
+                  0.118,
+                  0.54,
+                  8.5,
+                  1.9,
+                  0.3,
+                  1.85,
+                );
+              }
+            } else {
+              // Đòn 1–2 (liềm lửa): tia lửa sượt theo chiều vung.
+              const rEff = rangeM * 0.86;
+              const half = ((ev.arcDegrees || 100) * Math.PI) / 360;
+              for (let k = 0; k < 9; k++) {
+                const frac = k / 8;
+                const a = ev.facing + (frac * 2 - 1) * half * slashDirection;
+                const r = rEff * (0.68 + 0.32 * Math.sin(frac * Math.PI));
+                const tangA = a + Math.PI * 0.5 * slashDirection;
+                pools.spawnStreak(
+                  ev.origin.x + Math.sin(a) * r,
+                  0.58 + Math.sin(frac * Math.PI) * 0.28,
+                  ev.origin.z + Math.cos(a) * r,
+                  Math.sin(tangA) * 4.2 + Math.sin(a) * 1.8,
+                  range(1.2, 2.8),
+                  Math.cos(tangA) * 4.2 + Math.cos(a) * 1.8,
+                  k % 2 === 0 ? 0xffe498 : 0xffa036,
+                  range(0.22, 0.36),
+                  0.088,
+                  0.34,
+                  7.5,
+                  2.0,
+                  0.25,
+                  1.55,
+                );
+              }
             }
           }
           break;
         }
         case 'finisherWindup':
-          if (ev.pos) {
-            pools.spawnRing(ev.pos.x, 0.08, ev.pos.z, 1.05, 0.22, ev.duration || 0.2, 0xffd275, 0.75, 0);
-            for (let k = 0; k < 6; k++) {
-              const a = (k / 6) * Math.PI * 2 + range(-0.2, 0.2);
-              pools.spawnStreak(
-                ev.pos.x + Math.cos(a) * 0.95,
-                0.78,
-                ev.pos.z + Math.sin(a) * 0.95,
-                -Math.cos(a) * 3.8,
-                0.3,
-                -Math.sin(a) * 3.8,
-                0xffe8a3,
-                ev.duration || 0.18,
-                0.045,
-                0.20,
-                0,
-                0.8,
-                0,
-                1.25,
-              );
-            }
+          if (lanternPos || ev.pos) {
+            const wx = lanternPos ? lanternPos.x : ev.pos.x;
+            const wy = lanternPos ? lanternPos.y : 0.95;
+            const wz = lanternPos ? lanternPos.z : ev.pos.z;
+            pools.spawnRing(ev.pos ? ev.pos.x : wx, 0.08, ev.pos ? ev.pos.z : wz, 1.35, 0.26, ev.duration || 0.15, 0xffd266, 0.92, 0);
+            pools.spawnStar(wx, wy, wz, 0xfff4c2, 1.25, ev.duration || 0.15, 0, 0, 0, 1.65, 1.35, 24);
           }
           break;
         case 'enemySpawned':
@@ -1315,10 +1443,10 @@ export function createCombatVfx(scene, sharedUniforms) {
       spawnPoolIM.setColorAt(livePools, tmpColor);
       livePools++;
 
-      // Bắn một tia sáng nhỏ khi móng bấu lại giữa nhịp (~0,36 s).
+      // Bắn tia sáng rõ khi móng bấu lại giữa nhịp (~0,36 s).
       if (!frozen && !a.clenched && u >= 0.58) {
         a.clenched = true;
-        pools.spawnStar(a.x, 0.52, a.z, 0xd09eff, 0.45, 0.14, 0, 0.2, 0, 1.15, 1.2, 0);
+        pools.spawnStar(a.x, 0.62, a.z, 0xd8a8ff, 1.05, 0.18, 0, 0.2, 0, 1.6, 1.25, 0);
       }
 
       // 6 móng/tua bóng tối trồi lên, bấu vào trong rồi tụt xuống mặt sàn.
@@ -1335,8 +1463,8 @@ export function createCombatVfx(scene, sharedUniforms) {
         const dist = a.radius * c.radRatio * (1 - clench * 0.24);
         const cx = a.x + Math.cos(ang) * dist;
         const cz = a.z + Math.sin(ang) * dist;
-        const h = c.height * (0.7 + a.radius * 0.45) * Math.max(0.02, rise);
-        const w = 0.72 + a.radius * 0.35;
+        const h = c.height * (0.85 + a.radius * 0.52) * Math.max(0.02, rise);
+        const w = 0.88 + a.radius * 0.40;
 
         // Xoay móng hướng phần cong vào tâm (a.x, a.z).
         const yawToCenter = Math.atan2(cx - a.x, cz - a.z);
@@ -1455,7 +1583,7 @@ export function createCombatVfx(scene, sharedUniforms) {
 
           // Dải ánh sáng bị rút từ đèn lồng chảy cong về hốc ngực Boss (shadow/soul-drain + life-steal).
           if (!frozen && e.draining && state.lightRadius > 0.05 && lanternPos && !bossWindingUp) {
-            drainEmitAcc += simDt * 24;
+            drainEmitAcc += simDt * 28;
             while (drainEmitAcc >= 1) {
               drainEmitAcc -= 1;
               const toBx = ix - lanternPos.x;
@@ -1464,51 +1592,51 @@ export function createCombatVfx(scene, sharedUniforms) {
               const perpX = -toBz / dist;
               const perpZ = toBx / dist;
               const side = rand() < 0.5 ? 1 : -1;
-              const sway = side * range(1.4, 3.2);
+              const sway = side * range(1.6, 3.6);
               pools.spawnStreak(
                 lanternPos.x + range(-0.14, 0.14),
                 lanternPos.y + range(-0.12, 0.16),
                 lanternPos.z + range(-0.14, 0.14),
-                perpX * sway + (toBx / dist) * 1.4,
-                range(0.6, 1.9),
-                perpZ * sway + (toBz / dist) * 1.4,
-                rand() < 0.65 ? 0xffcb66 : 0xd29bff,
-                0.85,
-                0.062,
-                0.34,
+                perpX * sway + (toBx / dist) * 1.5,
+                range(0.7, 2.1),
+                perpZ * sway + (toBz / dist) * 1.5,
+                rand() < 0.62 ? 0xffd266 : 0xd69eff,
+                0.88,
+                0.105,
+                0.56,
                 0,
-                1.6,
+                1.5,
                 0,
-                1.3,
+                1.75,
                 2, // homing -> hốc ngực Boss
                 0.04,
                 38.0,
-                rand() < 0.35 ? 2 : 0,
+                rand() < 0.40 ? 2 : 0,
               );
             }
           }
         } else if (!frozen && e.type === 'bomber' && e.fuse >= 0) {
           // Hạt đỏ-tím xoáy tụ vào Bóng Nổ lúc đang châm ngòi (nhịp charge của dark-explosion).
-          fuseEmitAcc += simDt * 18;
+          fuseEmitAcc += simDt * 22;
           while (fuseEmitAcc >= 1) {
             fuseEmitAcc -= 1;
             const a = rand() * Math.PI * 2;
-            const dist = range(0.75, 1.35);
+            const dist = range(0.85, 1.55);
             pools.spawnStreak(
               ix + Math.cos(a) * dist,
-              0.42 + range(-0.15, 0.35),
+              0.46 + range(-0.15, 0.35),
               iz + Math.sin(a) * dist,
-              -Math.cos(a) * 3.4 - Math.sin(a) * 1.2,
+              -Math.cos(a) * 3.8 - Math.sin(a) * 1.4,
               range(-0.3, 0.5),
-              -Math.sin(a) * 3.4 + Math.cos(a) * 1.2,
-              rand() < 0.55 ? 0xff4b2b : 0xc77dff,
-              0.24,
-              0.042,
-              0.20,
+              -Math.sin(a) * 3.8 + Math.cos(a) * 1.4,
+              rand() < 0.55 ? 0xff4b2b : 0xd085ff,
+              0.26,
+              0.088,
+              0.34,
               0,
               0.4,
               0,
-              1.15,
+              1.65,
             );
           }
         }
@@ -1520,6 +1648,37 @@ export function createCombatVfx(scene, sharedUniforms) {
     if (liveSigils > 0) {
       hexSigilIM.instanceMatrix.needsUpdate = true;
       if (hexSigilIM.instanceColor) hexSigilIM.instanceColor.needsUpdate = true;
+    }
+
+    // 4b. Lửa xoáy gom mạnh quanh đèn lồng trong 0,15 s gồng đòn 4 (state.player.attack.windup > 0; tự tắt nếu lướt huỷ).
+    const isWindup = !frozen && state.player?.attack?.windup > 0 && state.player?.dash?.time <= 0 && lanternPos;
+    if (isWindup) {
+      windupEmitAcc += simDt * 58;
+      while (windupEmitAcc >= 1) {
+        windupEmitAcc -= 1;
+        const a = elapsedTime * 16.0 + rand() * Math.PI * 2;
+        const dist = range(0.52, 1.05);
+        const tangX = -Math.sin(a) * 3.8 - Math.cos(a) * 4.4;
+        const tangZ = Math.cos(a) * 3.8 - Math.sin(a) * 4.4;
+        pools.spawnStreak(
+          lanternPos.x + Math.cos(a) * dist,
+          lanternPos.y + range(-0.24, 0.26),
+          lanternPos.z + Math.sin(a) * dist,
+          tangX,
+          range(-0.4, 0.6),
+          tangZ,
+          rand() < 0.45 ? 0xfff4c2 : 0xff982e,
+          0.16,
+          0.086,
+          0.36,
+          0,
+          1.2,
+          0,
+          1.8,
+        );
+      }
+    } else {
+      windupEmitAcc = 0;
     }
 
     // 5. Theo dõi đạn Bóng Phun: tạo đuôi cầu hư vô + phát hiện đạn vừa chạm đích/tường để nổ tóe!
@@ -1553,24 +1712,24 @@ export function createCombatVfx(scene, sharedUniforms) {
               slot.vx = dx / simDt;
               slot.vz = dz / simDt;
             }
-            slot.trailAcc += simDt * 32;
+            slot.trailAcc += simDt * 34;
             while (slot.trailAcc >= 1) {
               slot.trailAcc -= 1;
               pools.spawnStreak(
-                px + range(-0.07, 0.07),
-                0.86 + range(-0.07, 0.07),
-                pz + range(-0.07, 0.07),
+                px + range(-0.08, 0.08),
+                0.86 + range(-0.08, 0.08),
+                pz + range(-0.08, 0.08),
                 -slot.vx * 0.16 + range(-0.5, 0.5),
                 range(-0.2, 0.4),
                 -slot.vz * 0.16 + range(-0.5, 0.5),
-                rand() < 0.45 ? 0x6ef7e8 : 0x9b5cff,
-                range(0.14, 0.24),
-                0.046,
-                0.18,
+                rand() < 0.48 ? 0x7afff0 : 0xb366ff,
+                range(0.22, 0.34),
+                0.086,
+                0.32,
                 0.6,
-                3.4,
+                3.2,
                 0,
-                1.1,
+                1.55,
               );
             }
           }
@@ -1677,6 +1836,7 @@ export function createCombatVfx(scene, sharedUniforms) {
     ambientIM.visible = false;
     drainEmitAcc = 0;
     fuseEmitAcc = 0;
+    windupEmitAcc = 0;
   }
 
   return {

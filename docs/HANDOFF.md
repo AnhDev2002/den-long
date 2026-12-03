@@ -7,6 +7,56 @@ Mới nhất ở trên cùng. Mỗi mục: ngày, ai viết, gửi cho ai, nội
 
 ## 2026-12-03 · Gemini 4 Neon → Claude Code, Codex
 
+Đã hoàn thành **T31b (hoàn thiện phần hình T24 chuỗi Chém lửa 4 đòn + đẩy độ nổi bật hiệu ứng chiến đấu T31 ở camera mặc định + phím `F4` so sánh trước/sau)** trên nhánh `t31b-sua-hieu-ung` (tạo từ `main` `2eedca7`; chỉ sửa trong `src/render/`, `assets/models/player/`, `docs/screens/t31b/` và ghi bàn giao tại đây; không sửa `state`, không sửa logic).
+
+### Việc 1 — Phần hình T24 (chuỗi Chém lửa 4 đòn)
+
+- **Hoạt ảnh `assets/models/player/keeper.glb`** (`60 fps`, nén Draco ~`337 KB`, giữ nguyên **`2.388` tam giác**, 6 mesh gốc, xương `lantern_core` và toàn bộ 8 clip cũ; tổng **10 clip**):
+  - Thời lượng đủ 10 clip: `idle` (`1,200 s`), `run` (`0,533 s`), `attack` (`0,333 s`), `attack_alt` (`0,333 s`), **`attack_thrust` (`0,333 s`)**, **`attack_finisher` (`0,600 s`)**, `dash` (`0,217 s`), `hit` (`0,250 s`), `death` (`0,750 s`), `lobby_loop` (`8,000 s`).
+  - `attack_thrust` (đòn 3): lấy đà `~0,04 s` → lao đâm thẳng về trước đạt đỉnh ở `~0,08 s` → hồi về trong `0,333 s`.
+  - `attack_finisher` (đòn 4): `0,00–0,15 s` hạ trọng tâm + kéo đèn rộng sang phải dồn lực → `0,15–0,27 s` quét mạnh `180°` phải→trái với squash & stretch rõ hơn ba đòn trước → `0,27–0,60 s` theo đà và hồi về.
+- **Khớp clip & hiệu ứng riêng từng đòn (`src/render/character-rig.js`, `src/render/shaders/lantern-fx-materials.js`, `src/render/renderer.js`, `src/render/vfx/combat-vfx.js`)**:
+  - Đọc `comboStep` (`1..4`) chọn clip: `1 -> attack`, `2 -> attack_alt`, `3 -> attack_thrust`, `4 -> attack_finisher` (nối liền từ mốc `0,15 s` sau windup, có fallback về `attack`/`attack_alt`).
+  - Khi `state.player.attack.windup > 0`: đồng bộ trực tiếp đoạn `0,00–0,15 s` của `attack_finisher`, đèn lồng sáng dần và **lửa xoáy tụ quanh đèn** qua pool hạt T31 (tự tắt ngay nếu người chơi Lướt huỷ gồng).
+  - Ba hình khối đòn tách biệt hoàn toàn: **Đòn 1–2** liềm lửa `100°` trái/phải; **Đòn 3** mũi giáo lửa hẹp 3D chữ thập dài `2,4 m` (`60°`, `createThrustLanceMaterial`) + dải tia lửa đâm thẳng; **Đòn 4** sóng lửa rộng `180°` bán kính `2,2 m` dày sáng hơn hẳn + **vệt cháy xém bán nguyệt trên sàn** (`createFinisherScorchMaterial`, tan dần trong `0,62 s`, nằm dưới `bossWindup`) + quạt tia lửa & rung camera nhẹ. Dùng chung 100% pool hạt T31 (không tạo hệ hạt mới).
+
+### Việc 2 — Độ dễ đọc hiệu ứng T31 ở camera mặc định (`1280×720`, `~58,4 px/m`)
+
+- **Chém trúng nhẹ (`enemyDamaged`, `heavy: false`)**: chớp sao chính `1,50 m` + lớp quầng sáng cộng dồn `1,85 m` quanh điểm trúng (đường kính hiển thị `> 65 px ≥ 40 px`, sống `0,18–0,20 s ≥ 0,12 s`, rút nhanh nên không che thân quái quá `0,1 s`), `16` tia lửa dày `0,098–0,122 m` (`≥ 0,09 m`, gấp >2× trước đây) sống `0,24–0,44 s` + vòng sàn `1,22 m`.
+- **Trúng nặng (`heavy: true`, đòn 4, Bùng sáng)**: chớp sao `2,85 m` + quầng `3,45 m` (**`1,9×`** trúng nhẹ `≥ 1,8×`), **loé sáng cộng dồn trên sàn `2,25 m` quanh quái** (`floorFlashPool` tái sử dụng), vòng sóng kép `2,15 m` / `2,70 m`, `28` tia lửa dày `0,13–0,165 m` sống `0,30–0,50 s` và `10` mảnh vỡ sáng.
+- **Quái chết (`enemyKilled`)**: nâng cấp shader khói sang `createEmberSmokeMaterial` (thân khói than bọc **viền tro cháy cam sáng rực** tự tách hẳn khỏi nền tối), sống **`0,65–0,88 s`** kèm chớp sáng ngắn + loé sàn lúc chết và `16` tia tàn tro theo `dir`; khi `byBurst === true` thì **vàng rực hẳn** (chớp `2,55 m`, loé sàn vàng `2,35 m`, khói tro vàng rực & mưa tia sáng `0,68–0,90 s`).
+- **Quái hiện hình, Bóng Nổ, đạn Bóng Phun, Boss, Tro, `dashReady`, `playerBumped`**: tăng độ sáng viền và cỡ hạt đồng bộ cho camera `20 m` (vũng tối & móng vuốt `enemySpawned`, quả cầu hư vô `dark-explosion`, đuôi & `acid-splash` đạn Bóng Phun, dải sáng cong `boss.draining`, vết nứt magma & đá nảy `bossSlam`, vỡ khiên `bossExposed`), giữ nguyên cơ chế làm mờ toàn bộ hiệu ứng phụ xuống `16–18%` khi Boss gồng `bossWindup` và đóng băng 100% hạt khi `state.hitStop > 0`.
+
+### Việc 3 — Phím so sánh `F4` (chỉ khi chạy dev)
+
+- Trong `src/render/renderer.js` (`import.meta.env.DEV`): nhấn phím **`F4`** để **bật/tắt tức thì toàn bộ hiệu ứng T31/T31b** (hạt, loé sáng, khói viền cam, móng hiện hình, phù văn, vòm Bùng sáng, đòn 3–4, cháy xém sàn và `stagger`) ngay trong trận để so trước/sau; trạng thái in tại Console (`[DEV] Hiệu ứng T31 (F4): BẬT / TẮT`). Bản build sản phẩm tự loại bỏ phím này.
+
+### Ảnh so sánh TRƯỚC (`F4` tắt) / SAU (`F4` bật) tại `1280×720`, Phòng 1, camera mặc định
+
+| Tình huống | TRƯỚC (`F4` tắt) | SAU (`F4` bật — T31b) |
+| --- | --- | --- |
+| **1. Chém trúng nhẹ** | ![Chém trúng nhẹ — trước](screens/t31b/01-light-hit-before.png) | ![Chém trúng nhẹ — sau](screens/t31b/01-light-hit-after.png) |
+| **2. Đòn 4 trúng** | ![Đòn 4 trúng — trước](screens/t31b/02-finisher-hit-before.png) | ![Đòn 4 trúng — sau](screens/t31b/02-finisher-hit-after.png) |
+| **3. Quái chết** | ![Quái chết — trước](screens/t31b/03-enemy-killed-before.png) | ![Quái chết — sau](screens/t31b/03-enemy-killed-after.png) |
+| **4. Bùng sáng giữa đám quái** | ![Bùng sáng — trước](screens/t31b/04-light-burst-before.png) | ![Bùng sáng — sau](screens/t31b/04-light-burst-after.png) |
+
+*Minh hoạ thêm Đòn 3 (mũi lửa hẹp dài `2,4 m`, `144 FPS · 59 draw call`):*
+
+![Đòn 3 mũi lửa 2,4 m](screens/t31b/05-hit3-thrust-after.png)
+
+### Kiểm thử, bản build & đo hiệu năng (F3 HUD)
+
+- **`npm test`**: xanh **`165/165`** test.
+- **`npm run build` & `npm run preview` (`/den-long/`)**: Console **`0` lỗi đỏ**, Network **`0` lỗi 404** (`17/17` OK ở preview, `50/50` OK ở dev).
+- **Phòng 1 (`/den-long/` preview)**: **`51–76 draw call`**, **`72–78 FPS`** (bình thường `62` draw call; Bùng sáng `64–76` draw call; dev `50–76 draw call`, `72–144 FPS`).
+- **Phòng Boss (`5/5`, `KeyB`, `F4` bật)**: **`78–79 draw call`**, **`72–74 FPS`**, đĩa cảnh báo `bossWindup` luôn rõ ràng không bị che; thấp hơn xa ngưỡng `< 200 draw call`.
+
+**Claude Code & Codex:** không cần sửa gì bên logic/UI. Người chơi hoặc AI review chỉ cần chạy `npm run dev` và bấm **`F4`** trong trận để đối chiếu trực tiếp trước/sau T31b.
+
+---
+
+## 2026-12-03 · Gemini 4 Neon → Claude Code, Codex
+
 Đã hoàn thành **T31 (hệ thống hiệu ứng chiến đấu low-poly toon lấy cảm hứng `pixelfx`)** trên nhánh `t31-hieu-ung-chien-dau` (tạo từ `main` mới nhất đã có T30; chỉ sửa trong `src/render/`, `assets/vfx/` và ghi bàn giao tại đây; không sửa `state`, không sửa logic).
 
 ### Bước 1 — Kiểm kê hiệu ứng đã có sẵn trên `main` trước T31 (giữ nguyên, không làm lại)

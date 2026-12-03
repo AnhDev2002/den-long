@@ -182,14 +182,25 @@ export function updateCharacterShowcase(rig, frameDt, pose) {
 
 /**
  * Chọn animation theo state.player + co giãn (squash & stretch) khi chơi trong trận.
+ * Hỗ trợ đầy đủ chuỗi Chém lửa 4 đòn (T24):
+ *   1 -> 'attack', 2 -> 'attack_alt', 3 -> 'attack_thrust', 4 -> 'attack_finisher' (gồm gồng 0,15 s theo windup).
  * @param {ReturnType<typeof createCharacterRig>} rig
  * @param {object} state
  * @param {number} frameDt
  * @param {number} worldX
  * @param {number} worldZ
  * @param {boolean} [forceDeathClip=false]
+ * @param {boolean} [enhancedVfx=true]
  */
-export function updateCharacterGameplay(rig, state, frameDt, worldX, worldZ, forceDeathClip = false) {
+export function updateCharacterGameplay(
+  rig,
+  state,
+  frameDt,
+  worldX,
+  worldZ,
+  forceDeathClip = false,
+  enhancedVfx = true,
+) {
   const p = state.player;
   rig.attackHoldTimer = Math.max(0, rig.attackHoldTimer - frameDt);
   rig.dashHoldTimer = Math.max(0, rig.dashHoldTimer - frameDt);
@@ -205,19 +216,33 @@ export function updateCharacterGameplay(rig, state, frameDt, worldX, worldZ, for
 
   const dashCfgDur = state.data?.player?.dash?.duration ?? 0.15;
   const attackCooldown = state.data?.player?.attack?.cooldown ?? 0.35;
+  const finisherWindupCfg = state.data?.player?.attack?.finisherWindup ?? 0.15;
 
   if (startedDash) {
     rig.dashHoldTimer = dashCfgDur + 0.05;
+    rig.attackHoldTimer = 0;
     const activeYaw = rig.hasDashYaw ? rig.dashYaw : p.facing;
     spawnDashAfterimage(rig, worldX, worldZ, activeYaw);
     rig.ghostEmitTimer = 0.032;
   }
   if (startedAttack) {
-    rig.attackHoldTimer = Math.min(0.32, attackCooldown * 0.92);
+    const step = enhancedVfx ? rig.activeComboStep || p.attack.combo || 1 : 1;
+    if (step === 4) {
+      rig.attackHoldTimer = 0.46;
+      rig.attackHoldMax = 0.46;
+    } else if (step === 3) {
+      rig.attackHoldTimer = 0.33;
+      rig.attackHoldMax = 0.33;
+    } else {
+      const win = Math.min(0.32, attackCooldown * 0.94);
+      rig.attackHoldTimer = win;
+      rig.attackHoldMax = win;
+    }
   }
 
-  // Biến dạng squash & stretch trên motionPivot cho Ảnh Bộ 0,15 giây + nhún đáp đất.
+  // Biến dạng squash & stretch trên motionPivot cho Ảnh Bộ, gồng đòn 4 và bung lực đòn 3–4.
   const isActivelyDashing = p.dash.time > 0;
+  const isWindingFinisher = enhancedVfx && !isActivelyDashing && p.attack.windup > 0;
   if (isActivelyDashing) {
     rig.wasDashing = true;
     const dashProgress = 1 - Math.min(1, p.dash.time / Math.max(0.05, dashCfgDur));
@@ -244,6 +269,27 @@ export function updateCharacterGameplay(rig, state, frameDt, worldX, worldZ, for
     if (rig.dashLandingTimer > 0) {
       const k = rig.dashLandingTimer / 0.08;
       rig.motionPivot.scale.set(1 + 0.12 * k, 1 - 0.12 * k, 1 + 0.10 * k);
+    } else if (isWindingFinisher) {
+      // Nén trọng tâm dần trong 0,15 s gồng đòn 4 để thấy rõ lực dồn trước khi quét 180°.
+      const wProg = Math.max(0, Math.min(1, 1 - p.attack.windup / Math.max(0.05, finisherWindupCfg)));
+      rig.motionPivot.scale.set(1 + 0.10 * wProg, 1 - 0.12 * wProg, 1 + 0.08 * wProg);
+    } else if (enhancedVfx && rig.attackHoldTimer > 0 && rig.activeComboStep === 4) {
+      // Squash & stretch rõ nét hơn 3 đòn trước ở đòn kết liễu 4: bung giãn đầu quét -> nén gọn khi ghìm đà.
+      const prog = 1 - rig.attackHoldTimer / Math.max(0.1, rig.attackHoldMax || 0.46);
+      if (prog < 0.26) {
+        const k = Math.sin((prog / 0.26) * Math.PI);
+        rig.motionPivot.scale.set(1 - 0.10 * k, 1 + 0.15 * k, 1 + 0.14 * k);
+      } else if (prog < 0.52) {
+        const k = Math.sin(((prog - 0.26) / 0.26) * Math.PI);
+        rig.motionPivot.scale.set(1 + 0.11 * k, 1 - 0.11 * k, 1 + 0.05 * k);
+      } else {
+        rig.motionPivot.scale.set(1, 1, 1);
+      }
+    } else if (enhancedVfx && rig.attackHoldTimer > 0 && rig.activeComboStep === 3) {
+      // Kéo giãn mũi lao về trước ở đòn 3 (đâm).
+      const prog = 1 - rig.attackHoldTimer / Math.max(0.1, rig.attackHoldMax || 0.33);
+      const k = prog < 0.42 ? Math.sin((prog / 0.42) * Math.PI) : 0;
+      rig.motionPivot.scale.set(1 - 0.07 * k, 1 - 0.04 * k, 1 + 0.15 * k);
     } else {
       rig.motionPivot.scale.set(1, 1, 1);
     }
@@ -262,7 +308,7 @@ export function updateCharacterGameplay(rig, state, frameDt, worldX, worldZ, for
     return;
   }
 
-  // 2. Đang lướt Ảnh Bộ (0,15 giây) -> dash.
+  // 2. Đang lướt Ảnh Bộ (0,15 giây) -> dash (tự huỷ gồng đòn 4 nếu người chơi lướt giữa lúc gồng).
   if (isActivelyDashing || rig.dashHoldTimer > 0) {
     rig.pendingHitRestart = false;
     if (rig.actions.dash) {
@@ -275,23 +321,71 @@ export function updateCharacterGameplay(rig, state, frameDt, worldX, worldZ, for
     return;
   }
 
-  // 3. Đang vung Hỏa Trảm: xen kẽ biến thể chém phải -> trái ('attack') và trái -> phải ('attack_alt').
+  // 3. Đang gồng đòn 4 (state.player.attack.windup > 0): đồng bộ trực tiếp đoạn 0,00..0,15 s của 'attack_finisher'.
+  if (isWindingFinisher) {
+    rig.pendingHitRestart = false;
+    const finAction = rig.actions.attack_finisher;
+    if (finAction) {
+      const wProg = Math.max(0, Math.min(1, 1 - p.attack.windup / Math.max(0.05, finisherWindupCfg)));
+      if (rig.currentClip !== 'attack_finisher') {
+        playCharacterClip(rig, 'attack_finisher', 0.03, true);
+      }
+      finAction.paused = false;
+      finAction.enabled = true;
+      finAction.setEffectiveWeight(1);
+      finAction.timeScale = 1.0;
+      finAction.time = wProg * 0.15;
+      rig.mixer.update(0);
+    } else {
+      rig.mixer.update(frameDt);
+    }
+    return;
+  }
+
+  // 4. Đang vung Hỏa Trảm: chọn clip theo comboStep (1: attack, 2: attack_alt, 3: attack_thrust, 4: attack_finisher).
   if (p.attack.time > 0 || rig.attackHoldTimer > 0) {
     rig.pendingHitRestart = false;
-    const slashClip =
-      rig.slashVariant === 1 && rig.actions.attack_alt ? 'attack_alt' : 'attack';
-    const action = rig.actions[slashClip];
+    const step = enhancedVfx ? rig.activeComboStep || p.attack.combo || 1 : 0;
+    let slashClip;
+    if (!enhancedVfx) {
+      slashClip = rig.slashVariant === 1 && rig.actions.attack_alt ? 'attack_alt' : 'attack';
+    } else if (step === 4) {
+      slashClip = rig.actions.attack_finisher ? 'attack_finisher' : 'attack';
+    } else if (step === 3) {
+      slashClip = rig.actions.attack_thrust ? 'attack_thrust' : 'attack';
+    } else if (step === 2) {
+      slashClip = rig.actions.attack_alt ? 'attack_alt' : 'attack';
+    } else {
+      slashClip = 'attack';
+    }
+
+    const action = rig.actions[slashClip] || rig.actions.attack;
     if (action) {
       const clipDur = rig.clipDurations[slashClip] || 0.333;
-      const swingWindow = Math.min(0.32, attackCooldown * 0.92);
-      action.timeScale = clipDur / Math.max(0.18, swingWindow);
-      playCharacterClip(rig, slashClip, 0.03, startedAttack);
+      if (slashClip === 'attack_finisher') {
+        // Nối liền mạch từ đúng mốc 0,15 s (hết gồng) sang phần quét 180° + theo đà 0,15..0,60 s!
+        const remDur = Math.max(0.25, clipDur - 0.15);
+        action.timeScale = remDur / Math.max(0.30, rig.attackHoldMax || 0.46);
+        if (startedAttack) {
+          playCharacterClip(rig, slashClip, 0.02, true);
+          action.time = 0.15;
+        } else if (rig.currentClip !== slashClip) {
+          playCharacterClip(rig, slashClip, 0.03, false);
+        }
+      } else if (slashClip === 'attack_thrust') {
+        action.timeScale = clipDur / Math.max(0.22, rig.attackHoldMax || 0.33);
+        playCharacterClip(rig, slashClip, 0.025, startedAttack);
+      } else {
+        const swingWindow = Math.min(0.32, attackCooldown * 0.94);
+        action.timeScale = clipDur / Math.max(0.18, swingWindow);
+        playCharacterClip(rig, slashClip, 0.03, startedAttack);
+      }
     }
     rig.mixer.update(frameDt);
     return;
   }
 
-  // 4. Trúng đòn mất ánh sáng -> hit.
+  // 5. Trúng đòn mất ánh sáng -> hit.
   if (rig.hitHoldTimer > 0 && rig.actions.hit) {
     const restartHit = rig.pendingHitRestart;
     rig.pendingHitRestart = false;
@@ -303,7 +397,7 @@ export function updateCharacterGameplay(rig, state, frameDt, worldX, worldZ, for
   }
   rig.pendingHitRestart = false;
 
-  // 5. Di chuyển -> run, đứng yên -> idle.
+  // 6. Di chuyển -> run, đứng yên -> idle.
   if (p.moving) {
     if (rig.actions.run) rig.actions.run.timeScale = 1.05;
     playCharacterClip(rig, 'run', 0.10, false);
@@ -445,11 +539,13 @@ export function createCharacterRig(scene, sharedUniforms, options = {}) {
     dashLandingTimer: 0,
     wasDashing: false,
     slashVariant: 1,
+    activeComboStep: 1,
     mixer: null,
     actions: Object.create(null),
     clipDurations: Object.create(null),
     currentClip: null,
     attackHoldTimer: 0,
+    attackHoldMax: 0.30,
     dashHoldTimer: 0,
     hitHoldTimer: 0,
     prevAttackTime: 0,
