@@ -37,6 +37,19 @@ export function isInAttackArc(origin, facing, target, range, arcDegrees, targetR
   return Math.abs(angleDifference(Math.atan2(dx, dz), facing)) <= halfArc;
 }
 
+/**
+ * Vector đơn vị từ from tới to. Hai điểm trùng nhau thì trả về hướng +z.
+ * @param {{x: number, z: number}} from
+ * @param {{x: number, z: number}} to
+ */
+export function unitVector(from, to) {
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+  const d = Math.hypot(dx, dz);
+  if (d < 1e-6) return { x: 0, z: 1 };
+  return { x: dx / d, z: dz / d };
+}
+
 /** Hai hình tròn có chạm nhau không. */
 export function circlesOverlap(a, ra, b, rb) {
   return Math.hypot(a.x - b.x, a.z - b.z) <= ra + rb;

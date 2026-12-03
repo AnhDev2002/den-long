@@ -1,7 +1,7 @@
 // Trạng thái toàn game và một bước logic. Đây là "hợp đồng" giữa logic và hình vẽ:
 // renderer, UI, test đều đọc object state trả về từ createGame (xem CONVENTIONS.md).
 
-import { createPlayer, updatePlayer } from '../player/player.js';
+import { createPlayer, updatePlayer, updateBump } from '../player/player.js';
 import { createLight, lightRadius, spendLight, isLightOut, damageLight, restoreLight } from '../systems/light/light.js';
 import { updateEnemies } from '../enemies/enemies.js';
 import {
@@ -40,7 +40,9 @@ export function createGame(data, { seed = randomSeed() } = {}) {
     hazards: [],
     pendingStrikes: [],
     trailTimer: 0,
-    hitStop: 0, // > 0: khựng hình sau đòn cuối trúng quái, logic đứng yên
+    hitStop: 0, // > 0: khựng hình sau đòn trúng quái, logic đứng yên
+    // Phím bấm trong lúc khựng hình, dùng ở bước đầu tiên sau khi hết khựng.
+    heldInput: { attack: false, burst: false, dash: false },
 
     ash: 0,
     kills: 0,
@@ -64,6 +66,36 @@ function makeHurtPlayer(state) {
   };
 }
 
+const HIT_STOP_RANK = { light: 1, heavy: 2 };
+
+/** Mức khựng lớn hơn trong hai mức ('light' | 'heavy' | null). */
+function strongerStop(a, b) {
+  return (HIT_STOP_RANK[b] ?? 0) > (HIT_STOP_RANK[a] ?? 0) ? b : a;
+}
+
+/**
+ * Trong lúc khựng hình: ghi lại phím vừa bấm để không mất (main.js xoá phím "vừa bấm" sau mỗi bước).
+ * Sau khi hết khựng: gộp phím đã ghi vào đầu vào của bước đầu tiên.
+ */
+function holdInput(state, input) {
+  const held = state.heldInput;
+  held.attack ||= input.attack;
+  held.burst ||= input.burst;
+  held.dash ||= input.dash;
+}
+function releaseInput(state, input) {
+  const held = state.heldInput;
+  if (!held.attack && !held.burst && !held.dash) return input;
+  const merged = {
+    ...input,
+    attack: input.attack || held.attack,
+    burst: input.burst || held.burst,
+    dash: input.dash || held.dash,
+  };
+  held.attack = held.burst = held.dash = false;
+  return merged;
+}
+
 /**
  * Chạy một bước logic.
  * @param {ReturnType<typeof createGame>} state
@@ -75,13 +107,16 @@ export function stepGame(state, input, dt) {
   // Sự kiện sinh ra ngoài stepGame (bắt đầu phòng) được trả về ở bước kế tiếp.
   const events = state.pendingEvents.length ? state.pendingEvents.splice(0) : [];
   if (state.status !== 'playing') return events;
-  // Khựng hình: cả màn đứng yên một nhịp ngắn cho đòn cuối có lực.
+  // Khựng hình: cả màn đứng yên một nhịp ngắn cho đòn có lực. Đồng hồ chuỗi đòn cũng đứng.
   if (state.hitStop > 0) {
+    holdInput(state, input);
     state.hitStop -= dt;
     if (state.hitStop < 1e-9) state.hitStop = 0;
     return events;
   }
+  input = releaseInput(state, input);
   const { data } = state;
+  let stop = null; // mức khựng hình lớn nhất trong bước này
   state.time += dt;
   const hurtPlayer = makeHurtPlayer(state);
 
@@ -91,7 +126,7 @@ export function stepGame(state, input, dt) {
 
   // 2. Đòn của người chơi.
   for (const e of events.slice()) {
-    if (e.type === 'attack') resolveAttack(state, e, events);
+    if (e.type === 'attack') stop = strongerStop(stop, resolveAttack(state, e, events));
   }
   if (input.burst) {
     if (spendLight(state.light, data.light.burstCost)) {
@@ -102,7 +137,7 @@ export function stepGame(state, input, dt) {
         damage: data.light.burstDamage,
       };
       events.push(burst);
-      resolveBurst(state, burst, events);
+      stop = strongerStop(stop, resolveBurst(state, burst, events));
     } else {
       events.push({ type: 'lightBurstFailed' });
     }
@@ -113,6 +148,7 @@ export function stepGame(state, input, dt) {
   // 3. Quái và đạn.
   updateEnemies(state, dt, hurtPlayer, events);
   updateProjectiles(state, dt, hurtPlayer, events);
+  updateBump(state.player, dt, data.feel.bumpCooldown, events);
 
   // 3b. Đợt quái kế tiếp.
   updateWaves(state, dt, events);
@@ -138,9 +174,22 @@ export function stepGame(state, input, dt) {
     state.kills++;
     state.ash += data.enemies[e.type].ashDrop;
     if (data.light.restorePerKill > 0) restoreLight(state.light, data.light.restorePerKill);
-    events.push({ type: 'enemyKilled', id: e.id, enemyType: e.type, pos: { ...e.pos } });
+    if (data.enemies[e.type].heavyKill) stop = 'heavy';
+    events.push({
+      type: 'enemyKilled', id: e.id, enemyType: e.type, pos: { ...e.pos },
+      dir: { ...(e.killDir ?? { x: 0, z: 1 }) }, byBurst: Boolean(e.killedByBurst),
+    });
   }
   state.enemies = alive;
+
+  // 4b. Khựng hình: một lần mỗi bước, lấy mức lớn nhất (nhiều quái trúng cùng lúc không cộng dồn).
+  if (stop) {
+    const duration = stop === 'heavy' ? data.feel.hitStopHeavy : data.feel.hitStopLight;
+    if (duration > 0) {
+      state.hitStop = Math.max(state.hitStop, duration);
+      events.push({ type: 'hitStop', duration, strength: stop });
+    }
+  }
 
   // 5. Ánh sáng và thắng thua.
   state.lightRadius = lightRadius(state.light, data.light);

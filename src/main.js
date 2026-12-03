@@ -7,6 +7,7 @@ import upgradesData from '../data/upgrades.json';
 import roomsData from '../data/rooms.json';
 import metaData from '../data/meta.json';
 import presentationData from '../data/presentation.json';
+import feelData from '../data/feel.json';
 
 import { LOGIC_STEP } from './core/constants.js';
 import { createLoop } from './core/loop.js';
@@ -38,6 +39,7 @@ const data = {
   upgrades: upgradesData,
   rooms: roomsData,
   meta: metaData,
+  feel: feelData,
 };
 
 const canvas = document.getElementById('game');

@@ -63,7 +63,7 @@ test('bắt đầu lượt với Hậu Đăng (thẻ khởi đầu của Khai T�
   assert.equal(s.lightRadius, data.light.maxRadius);
 });
 
-test('đòn cuối trúng quái thì khựng hình: logic đứng yên finisherHitStop giây', () => {
+test('đòn cuối trúng quái thì khựng hình nặng: logic đứng yên hitStopHeavy giây', () => {
   const s = createGame(loadData(), { seed: 3 });
   s.pendingEvents = [];
   const e = createEnemy('crawler', s.data.enemies.crawler, { x: 0, z: 1.5 }, createRng(1));
@@ -76,7 +76,8 @@ test('đòn cuối trúng quái thì khựng hình: logic đứng yên finisherH
     events.push(...stepGame(s, input({ attack: true, aim: { x: 0, z: 5 } }), DT));
   }
   const stop = events.find((ev) => ev.type === 'hitStop');
-  assert.equal(stop?.duration, s.data.player.attack.finisherHitStop);
+  assert.equal(stop?.duration, s.data.feel.hitStopHeavy);
+  assert.equal(stop?.strength, 'heavy');
   const t = s.time;
   const pos = { ...e.pos };
   stepGame(s, input({ move: { x: 1, z: 0 } }), DT);

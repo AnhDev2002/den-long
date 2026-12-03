@@ -1,6 +1,6 @@
 // Phòng: sinh quái theo data/rooms.json. Bản đầu của T09 (bố cục phòng ngẫu nhiên sẽ làm sau).
 
-import { createEnemy } from '../enemies/enemies.js';
+import { createEnemy, spawnedEvent } from '../enemies/enemies.js';
 import { randomRange } from '../core/rng.js';
 import { setupBoss } from '../enemies/boss.js';
 
@@ -42,8 +42,8 @@ export function roomWaves(rooms, index) {
   return rooms.roomWaves[String(index)] ?? [];
 }
 
-/** Sinh một đợt quái. Trả về số quái đã sinh. */
-function spawnWave(state, spawns) {
+/** Sinh một đợt quái, mỗi quái một sự kiện 'enemySpawned'. Trả về số quái đã sinh. */
+function spawnWave(state, spawns, events) {
   const enemyData = state.data.enemies;
   let count = 0;
   for (const [type, n] of Object.entries(spawns)) {
@@ -52,7 +52,8 @@ function spawnWave(state, spawns) {
       const pos = pickSpawnPoint(state, cfg.radius, state.rng);
       const enemy = createEnemy(type, cfg, pos, state.rng);
       state.enemies.push(enemy);
-      if (type === 'boss') setupBoss(state, enemy, state.rng);
+      if (type === 'boss') setupBoss(state, enemy, state.rng, events);
+      events.push(spawnedEvent(enemy));
       count++;
     }
   }
@@ -93,7 +94,7 @@ export function startRoom(state, index) {
     return events;
   }
   state.room.wave = 1;
-  const enemyCount = spawnWave(state, waves[0]);
+  const enemyCount = spawnWave(state, waves[0], events);
   events.push({ type: 'waveStarted', room: index, wave: 1, totalWaves: waves.length, enemyCount });
   return events;
 }
@@ -122,7 +123,7 @@ export function updateWaves(state, dt, events) {
       room.nextWaveIn = -1;
       const spawns = roomWaves(rooms, room.index)[room.wave];
       room.wave++;
-      const enemyCount = spawnWave(state, spawns);
+      const enemyCount = spawnWave(state, spawns, events);
       events.push({ type: 'waveStarted', room: room.index, wave: room.wave, totalWaves: room.totalWaves, enemyCount });
     }
     return;

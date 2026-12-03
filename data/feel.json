@@ -1,0 +1,7 @@
+{
+  "hitStopLight": 0.035,
+  "hitStopHeavy": 0.08,
+  "staggerLight": 0.08,
+  "staggerHeavy": 0.25,
+  "bumpCooldown": 0.25
+}

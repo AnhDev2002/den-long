@@ -36,7 +36,17 @@ test('chuỗi Chém lửa: mỗi đòn đủ chỉ số, chỉ đòn cuối là 
   }
   assert.deepEqual(a.combo.map((c) => Boolean(c.finisher)), a.combo.map((_, i) => i === a.combo.length - 1));
   assert.ok(a.finisherWindup < a.combo.at(-1).cooldown, 'gồng đòn cuối lâu hơn thời gian hồi của nó');
-  assert.ok(isPositive(a.comboResetTime) && isPositive(a.finisherHitStop));
+  assert.ok(isPositive(a.comboResetTime));
+});
+
+test('data/feel.json: khựng hình và khựng quái đủ số, đòn nặng lâu hơn đòn nhẹ', () => {
+  const f = loadJson('feel');
+  for (const k of ['hitStopLight', 'hitStopHeavy', 'staggerLight', 'staggerHeavy', 'bumpCooldown']) {
+    assert.ok(isPositive(f[k]), k);
+  }
+  assert.ok(f.hitStopLight < f.hitStopHeavy);
+  assert.ok(f.staggerLight < f.staggerHeavy);
+  assert.ok(f.hitStopHeavy <= 0.12, 'khựng hình quá lâu sẽ thấy giật');
 });
 
 test('đủ 3 loại quái và 1 boss, mỗi con có tên và máu', () => {

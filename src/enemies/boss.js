@@ -10,7 +10,7 @@
 //
 // Không import three, không đụng DOM.
 
-import { createEnemy, nextEnemyId } from './enemies.js';
+import { createEnemy, nextEnemyId, spawnedEvent } from './enemies.js';
 import { damageLight } from '../systems/light/light.js';
 
 const STOP = Object.freeze({ x: 0, z: 0 });
@@ -29,13 +29,14 @@ function pillarPositions(state, count) {
   return out;
 }
 
-function spawnPillars(state, boss, rng) {
+function spawnPillars(state, boss, rng, events) {
   const cfg = state.data.enemies.pillar;
   const count = state.data.enemies.boss.pillarCount;
   for (const pos of pillarPositions(state, count)) {
     const pillar = createEnemy('pillar', cfg, pos, rng);
     pillar.ownerId = boss.id;
     state.enemies.push(pillar);
+    events.push(spawnedEvent(pillar));
   }
 }
 
@@ -44,8 +45,9 @@ function spawnPillars(state, boss, rng) {
  * @param {object} state
  * @param {object} boss Quái type 'boss' vừa tạo.
  * @param {() => number} rng
+ * @param {object[]} events Nhận 'enemySpawned' của các cột.
  */
-export function setupBoss(state, boss, rng) {
+export function setupBoss(state, boss, rng, events) {
   const cfg = state.data.enemies.boss;
   boss.phase = 'shielded'; // 'shielded' | 'exposed'
   boss.shielded = true;
@@ -58,7 +60,7 @@ export function setupBoss(state, boss, rng) {
   // Boss đứng xa người chơi (người chơi bắt đầu ở tâm phòng).
   boss.pos.x = boss.prevPos.x = 0;
   boss.pos.z = boss.prevPos.z = state.arena.minZ + 3;
-  spawnPillars(state, boss, rng);
+  spawnPillars(state, boss, rng, events);
 }
 
 function fireVolley(state, boss, cfg, events) {
@@ -103,11 +105,13 @@ export function updateBoss(state, boss, cfg, dt, toPlayer, edgeGap, hurtPlayer, 
       boss.phase = 'shielded';
       boss.shielded = true;
       boss.damageTakenMultiplier = 1;
-      spawnPillars(state, boss, state.rng);
+      spawnPillars(state, boss, state.rng, events);
       for (let i = 0; i < cfg.summonCount; i++) {
         const a = state.rng() * Math.PI * 2;
         const pos = { x: boss.pos.x + Math.cos(a) * 2.5, z: boss.pos.z + Math.sin(a) * 2.5 };
-        state.enemies.push(createEnemy('crawler', state.data.enemies.crawler, pos, state.rng));
+        const minion = createEnemy('crawler', state.data.enemies.crawler, pos, state.rng);
+        state.enemies.push(minion);
+        events.push(spawnedEvent(minion));
       }
       events.push({ type: 'bossShieldRestored', id: boss.id, pos: { ...boss.pos } });
     }

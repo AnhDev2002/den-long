@@ -29,6 +29,7 @@ function breakPillars(s, pillars) {
     s.player.pos.z = p.pos.z - 1.2;
     s.player.attack.cooldown = 0;
     s.player.attack.combo = 0; // đòn 1 của chuỗi
+    s.hitStop = 0; // bỏ qua khựng hình của cột trước
     stepGame(s, input({ attack: true, aim: { ...p.pos } }), DT);
   }
 }
@@ -108,7 +109,7 @@ test('đứng yên trong vùng đập thì mất ánh sáng', () => {
 test('phá hết cột: boss lộ điểm yếu, nhận thêm sát thương, rồi cột mọc lại kèm Bóng Bò', () => {
   const { s, boss, pillars } = bossRoom();
   breakPillars(s, pillars);
-  const ev = run(s, 0.05);
+  const ev = run(s, 0.2); // qua khựng hình nặng của cột cuối
   assert.equal(boss.phase, 'exposed');
   assert.ok(ev.some((e) => e.type === 'bossExposed') || boss.phase === 'exposed');
 
@@ -123,6 +124,8 @@ test('phá hết cột: boss lộ điểm yếu, nhận thêm sát thương, r�
 
   const later = run(s, cfg.exposedTime + 0.1, input({ move: { x: 0, z: 1 } }));
   assert.ok(later.some((e) => e.type === 'bossShieldRestored'));
+  const spawned = later.filter((e) => e.type === 'enemySpawned');
+  assert.equal(spawned.length, cfg.pillarCount + cfg.summonCount, 'cột mọc lại và Bóng Bò đều có enemySpawned');
   assert.equal(boss.phase, 'shielded');
   assert.equal(s.enemies.filter((e) => e.type === 'pillar' && !e.dead).length, cfg.pillarCount);
   assert.equal(s.enemies.filter((e) => e.type === 'crawler').length, cfg.summonCount);
@@ -145,7 +148,7 @@ test('dưới nửa máu boss nổi giận và bắn vòng đạn', () => {
 test('boss chết thì mọi thứ tan biến và thắng lượt', () => {
   const { s, boss, pillars } = bossRoom();
   breakPillars(s, pillars);
-  run(s, 0.05);
+  run(s, 0.2);
   boss.hp = 1;
   s.player.pos.x = boss.pos.x;
   s.player.pos.z = boss.pos.z + boss.radius + 1;

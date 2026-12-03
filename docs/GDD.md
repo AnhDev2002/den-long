@@ -66,10 +66,19 @@ Cột "Hán Việt (cũ)" giữ bộ tên trước đây để đổi lại khi 
 | 4 | Quét lửa (đòn cuối) | 23,4 | 2,2 m / 180° | 0,60 s, gồm 0,15 s gồng |
 
 - Phải đánh đủ 3 đòn mới tới đòn cuối. Ngưng đánh quá 0,7 s thì chuỗi về đòn 1.
-- Đòn cuối: gồng 0,15 s đứng yên rồi quét, đẩy lùi gấp 3, không tốn ánh sáng. Trúng quái thì khựng hình 0,07 s.
+- Đòn cuối: gồng 0,15 s đứng yên rồi quét, đẩy lùi gấp 3, không tốn ánh sáng.
 - Lướt giữ nguyên chuỗi. Lướt lúc đang gồng thì huỷ đòn cuối, chuỗi vẫn ở đòn 3. Bị trúng đòn không mất chuỗi.
 - Chém đôi chỉ áp cho đòn 1–3. Lửa xuyên chỉ bắn ở đòn cuối (90% sát thương đòn cuối).
 - Cân bằng: bot chơi 300 lượt chọn thẻ ngẫu nhiên thắng 156 lượt, bản trước chuỗi đòn thắng 161.
+
+### Lực đòn (T30)
+
+Mọi con số nằm trong `data/feel.json`. Ý tưởng nhịp lấy từ cách "diễn" đòn kiểu gồng, khựng khi chạm, hồi, và mục tiêu nảy lại.
+
+- **Khựng hình** (cả màn đứng yên): đòn 1–3 trúng quái khựng nhẹ 0,035 s. Đòn cuối trúng quái, Bùng sáng trúng quái, đòn giết Cột Bóng Tối, đòn giết Người Nuốt Đèn khựng nặng 0,08 s. Nhiều quái trúng cùng lúc chỉ khựng một lần, lấy mức lớn nhất. Người chơi bị đánh thì không khựng. Chém đôi, tia Lửa xuyên và ô lửa Lướt Cháy không gây khựng.
+- Phím bấm trong lúc khựng (chém, lướt, bùng sáng) được giữ lại và dùng ngay khi hết khựng. Thời gian khựng không tính vào 0,7 s ngắt chuỗi.
+- **Khựng quái**: Bóng Bò, Bóng Phun, Bóng Nổ trúng đòn thì đứng yên, không đánh, không bắn, không châm ngòi trong 0,08 s (đòn nhẹ) hoặc 0,25 s (đòn nặng). Vẫn bị đẩy lùi; ngòi đã châm vẫn cháy. Người Nuốt Đèn và Cột Bóng Tối không bị khựng (`staggerable` trong `data/enemies.json`).
+- Cân bằng (bot 300 lượt, rút 3 thẻ): chọn ngẫu nhiên thắng 161 (trước T30 là 149), ưu tiên Lửa mạnh 176 (179), Hút sáng 194 (179), Lửa xuyên 216 (200). Khựng quái 0,12 s như dự kiến ban đầu làm chọn ngẫu nhiên lên 180, quá dễ, nên hạ khựng nhẹ xuống 0,08 s. Khựng nặng gần như không đổi tỉ lệ thắng.
 
 ## Chuyển cảnh
 
