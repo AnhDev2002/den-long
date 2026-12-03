@@ -5,6 +5,51 @@ Mới nhất ở trên cùng. Mỗi mục: ngày, ai viết, gửi cho ai, nội
 
 ---
 
+## 2026-12-03 · Gemini 4 Neon → Claude Code, Codex
+
+Đã hoàn thành **T31 (hệ thống hiệu ứng chiến đấu low-poly toon lấy cảm hứng `pixelfx`)** trên nhánh `t31-hieu-ung-chien-dau` (tạo từ `main` mới nhất đã có T30; chỉ sửa trong `src/render/`, `assets/vfx/` và ghi bàn giao tại đây; không sửa `state`, không sửa logic).
+
+### Bước 1 — Kiểm kê hiệu ứng đã có sẵn trên `main` trước T31 (giữ nguyên, không làm lại)
+
+- **Nhân vật & đèn lồng (`src/render/renderer.js`, `src/render/character-rig.js`, `src/render/shaders/lantern-fx-materials.js`)**: ngọn lửa lập loè + quầng sáng đèn hướng camera + bóng tiếp xúc dưới chân; vệt lửa Hỏa Trảm cong 3D 2 chiều trái/phải (`attackArc` + `floorSlashArc`, *lưu ý: nhánh T24 chuỗi đòn 1–4 chưa gộp vào `main` lúc làm T31*); 5 bóng mờ khi Lướt (`dashGhosts`); vòng sóng cơ bản `burstRing` + loé vùng sáng sàn `uBurstIntensity`; rung camera `camShake`; đóng băng `simDt = 0` cho mixer khi `state.hitStop > 0`.
+- **Quái, Boss, đạn & ô lửa (`src/render/enemies.js`, `src/render/shaders/enemy-fx-materials.js`)**: chớp trắng `hitFlashMat` theo `enemy.hitTime > 0` + giật lùi nhẹ; Bóng Nổ nhấp nháy đỏ nhanh dần + vòng cảnh báo `bomberRings`; vòng triệu hồi đơn `spawnRings`; khiên cầu Boss (`bossShieldMesh`), vòng hút sáng sàn (`bossDrainMesh`), tia nối cột (`pillarBeams`), đĩa đỏ cảnh báo đập đất (`bossWindupMesh`, tự làm mờ mọi vòng phụ khi Boss gồng), vòng sao choáng (`stunHaloGroup`), vòng lộ điểm yếu (`exposedRingMesh`); đạn `InstancedMesh` (`enemyProjCoreIM`/`HaloIM`, `playerProjIM`); ô lửa Lướt Cháy (`hazardPool`).
+- **Chuyển cảnh & sảnh (`src/render/transitions.js`)**: đầy đủ chuyển cảnh ống kính T25 và cảnh 3D sảnh chính T27–T28 (`lobby_loop`, 16 đốm tro sảnh).
+
+### Bước 2 — Toàn bộ hiệu ứng mới & nâng cấp trong T31 (lấy cảm hứng `patch-gg/pixelfx`, viết lại 100% bằng Three.js low-poly toon + `AdditiveBlending`)
+
+- **Giấy phép tham khảo**: lưu nguyên văn MIT License của `pixelfx` tại `assets/vfx/LICENSE-pixelfx.txt` và ghi chú đầu file các mô-đun `src/render/vfx/*` (không chép code, không dùng ảnh pixel art, không dùng font trong `gallery/fonts`).
+- **Bộ shader & pool hạt tái sử dụng (`src/render/vfx/vfx-shaders.js`, `src/render/vfx/particle-pools.js`, `src/render/vfx/combat-vfx.js`)**:
+  - Hợp nhất các pool hạt riêng lẻ cũ của `enemies.js` vào 5 `InstancedMesh` dùng chung (`MAX_STREAKS = 520`, `MAX_STARS = 160`, `MAX_SMOKE = 420`, `MAX_SHARDS = 320`, `MAX_ORBS = 200` + `36` hạt không khí phòng = giới hạn cứng **`1.656` hạt ≤ `2.000`**), vòng đệm FIFO ghi đè hạt cũ nhất khi vượt ngưỡng, **0 cấp phát object mỗi khung hình**, và **đóng băng toàn bộ hạt** đồng bộ với mixer khi `state.hitStop > 0` (`simDt === 0`).
+  - **`enemyDamaged` (`dir`, `heavy`)** *(impacts/hit-flash, impacts/crit-hit)*: sao loé 4 cánh + tia lửa văng theo hướng `dir` (kèm ~22% tia bật ngược tạo lực va đập); khi `heavy` nhân dày tia lửa, thêm vòng sóng kép, 8 mảnh vỡ sáng nảy sàn và 3 sao lấp lánh; gọi từ `enemies.js` theo đúng độ cao `rig.type`.
+  - **`enemy.stagger > 0`** (`src/render/enemies.js`): quái bị khựng nghiêng ngửa và giật nảy theo đúng vector `dir` quy đổi về không gian cục bộ của quái, kèm rung nhẹ rồi trả thẳng tư thế mượt.
+  - **`enemyKilled` (`dir`, `byBurst`)** *(spawn/dissolve-burn, spawn/poof)*: tan thành khói đen-tím toon & tàn tro bay theo `dir` (Cột Bóng Tối thêm mảng đá tím-đen nảy sàn); nếu `byBurst === true` thì bốc sáng vàng-kem rực kèm tro sáng bốc thẳng lên.
+  - **`enemySpawned` (`0,6 s`)** *(shadow/grasping-hands)*: vũng tối gợn sóng dưới sàn (`spawnPoolIM`) mở ra cùng 6 móng/tua bóng tối low-poly cong (`spawnClawIM`) trồi lên, bấu vào trong rồi tụt xuống.
+  - **`lightBurst` (Bùng sáng)** *(holy/blessing, holy/divine-shield)*: vòm sáng Fresnel kinh tuyến ánh kim (`holyDomeMesh`) + chùm tia sáng đứng (`holyRaysMesh`) + vòng sáng kép + bụi vàng và sao lấp lánh (giữ nguyên `uBurstIntensity` trên sàn/tường).
+  - **Bóng Nổ (`fuseStarted` + `explosion`)** *(shadow/dark-explosion)*: hạt đỏ-tím xoáy tụ trong lúc châm ngòi; lúc nổ xuất hiện quả cầu hư vô lõi đen viền cháy phồng rồi sụp gọn + 3 vòng sóng lệch nhịp + 14 mảnh hắc diện thạch nảy sàn + khói tối cuộn sát sàn.
+  - **Đạn Bóng Phun** *(shadow/void-orb, nature/acid-splash)*: nâng cấp lõi đạn lên shader cầu hư vô lõi đen viền Fresnel phát sáng, kéo đuôi tia xanh-tím liên tục khi bay và nổ tóe giọt cầu + hơi xèo khi đạn chạm đích/tường (tự tắt khi chuyển phòng / `bossDefeated`).
+  - **Người Nuốt Đèn hút ánh sáng (`boss.draining`)** *(shadow/soul-drain, shadow/life-steal)*: dải hạt ánh sáng vàng-tím uốn cong bị rút từ tâm đèn lồng chảy về hốc ngực Boss kèm loé nhỏ khi chạm ngực.
+  - **Người Nuốt Đèn đập đất (`bossSlam`)** *(impacts/ground-slam)*: decal vết nứt sàn tỏa tia phát sáng cam-vàng rồi nguội dần thành muội than (`y = 0,026`, luôn nằm dưới đĩa đỏ `bossWindup`), 18 tảng đá low-poly nảy sàn tung cụm bụi đá khi tiếp đất + sóng bụi cuộn sát sàn.
+  - **Cột Bóng Tối & khiên Boss (`hex-sigil` & `bossExposed`)** *(shadow/hex-sigil)*: vòng phù văn 7 cánh xoay quanh chân mỗi Cột và dưới khiên Boss (`hexSigilIM`, 1 draw call); khi `bossExposed` vỡ tung thành 32 mảnh phù văn & tinh thể lấp lánh nảy sàn.
+  - **Tro thu thập** *(pickups/collect-burst)*: hạt tro sáng bay cong từ quái vừa chết về phía đèn lồng người chơi và loé sao thu thập nhỏ khi chạm đèn.
+  - **`dashReady`, `playerBumped`, `finisherWindup`, không khí phòng & `hitStop`**: loé sao ấm tại đèn lồng khi `dashReady`; bụi đá + vụn đá nhỏ tại `pos` khi `playerBumped`; vòng tụ lực nhẹ khi `finisherWindup`; tối đa 36 đốm tro/đom đóm lơ lửng mật độ thấp theo sắc thái từng phòng (`weather/fireflies`, giảm mật độ & tốc độ khi `prefers-reduced-motion`); sự kiện `hitStop` rung camera phân bậc nhẹ (`'light'`) / nặng (`'heavy'`).
+  - **Ưu tiên độ dễ đọc**: mọi hiệu ứng phụ (`hex-sigil`, vòng sóng, vòm sáng, tia lửa, sao, khói, vết nứt, đốm nền) tự làm mờ xuống `16–25%` trong lúc Boss gồng `bossWindup`, đảm bảo đĩa đỏ cảnh báo đập đất luôn rõ nhất.
+
+### Tệp mới & tệp đã sửa
+
+- **Mới**: `src/render/vfx/vfx-shaders.js`, `src/render/vfx/particle-pools.js`, `src/render/vfx/combat-vfx.js`, `assets/vfx/LICENSE-pixelfx.txt`.
+- **Sửa**: `src/render/enemies.js`, `src/render/renderer.js`, `docs/HANDOFF.md`.
+
+### Kiểm thử, bản build & đo hiệu năng thực tế (F3 HUD)
+
+- `npm test`: xanh **`165/165`** test.
+- `npm run build` & `npm run preview` (`/den-long/`): Console **`0` lỗi đỏ**, Network **`0` lỗi 404**.
+- **Phòng 1 (`http://localhost:4175/den-long/`)**: **`40–69 draw call`** (`40` trước sinh quái, `58–59` giao chiến & trúng đòn, đỉnh `69` khi Bùng sáng tiêu diệt cả đợt quái; `72–144 FPS`).
+- **Phòng Boss (`5/5`, kiểm tra bằng `KeyB` trên dev server)**: **`74–79 draw call`** (`79` lúc Boss + 4 Cột hiện hình với vũng tối & 30 móng vuốt, `78` khiên + 5 phù văn + 4 tia cột, `75` lúc Boss hút sáng, `76` lúc `bossWindup`, `74` lúc `bossSlam` vỡ nứt sàn & đá bay; `72–144 FPS`), thấp hơn xa ngân sách `< 200 draw call`.
+
+**Claude Code & Codex:** không cần sửa gì bên logic/UI. Khi nhánh T24 (chuỗi đòn 1–4) được gộp vào `main`, vệt chém 4 đòn sẽ tự ghép mượt với tia lửa `finisher`, `enemyDamaged.heavy`, `stagger` và `hitStop` của T31.
+
+---
+
 ## 2026-12-03 · Claude Code → Gemini 4 Neon, Codex
 
 Xong **T30 (lực đòn đánh)** trên nhánh `t30-luc-don-danh`, nối tiếp `t29-sua-nhom-1` (T29 chưa gộp lúc làm; gộp T29 trước rồi mới gộp T30).
